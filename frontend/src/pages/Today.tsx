@@ -395,7 +395,7 @@ export default function Today() {
               </div>
             }
           >
-            <div className="h-[286px] px-1 pb-1 md:px-2">
+            <div className="h-[320px] px-1 pb-1 md:px-2">
               {sectors.length ? <EChart
                   option={sectorBubble(p, sectors, lang)}
                   onEvents={{
@@ -405,8 +405,8 @@ export default function Today() {
                     },
                   }}
                   ariaLabel={zh ? "行业收益与广度气泡图" : "Sector return vs breadth"}
-                /> : detailPending ? <Skeleton h={286} /> : (
-                  <div className="grid h-[286px] place-items-center text-[12px] text-[var(--muted)]">
+                /> : detailPending ? <Skeleton h={320} /> : (
+                  <div className="grid h-[320px] place-items-center text-[12px] text-[var(--muted)]">
                     {detailError ? (zh ? "行业明细不可用" : "Sector detail unavailable") : (zh ? "暂无行业数据" : "No sector rows")}
                   </div>
                 )}
@@ -432,13 +432,13 @@ export default function Today() {
               </div>
             }
           >
-            <div className="h-[286px] px-1 pb-1 md:px-2">
+            <div className="h-[320px] px-1 pb-1 md:px-2">
               {dist?.bins?.length ? (
                 <EChart option={distributionChart(p, dist.bins, dist.stats, lang)} ariaLabel={zh ? "个股收益分布" : "Return distribution"} />
               ) : distPending ? (
-                <Skeleton h={286} />
+                <Skeleton h={320} />
               ) : (
-                <div className="grid h-[286px] place-items-center text-[12px] text-[var(--muted)]">
+                <div className="grid h-[320px] place-items-center text-[12px] text-[var(--muted)]">
                   {distError ? (zh ? "收益分布不可用" : "Distribution unavailable") : (zh ? "暂无分布数据" : "No distribution rows")}
                 </div>
               )}

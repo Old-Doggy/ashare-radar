@@ -40,6 +40,43 @@ test("sector quadrants match return on x and breadth on y", () => {
   assert.equal(option.graphic.find((g) => g.right && g.bottom).style.text, "Narrow rally");
 });
 
+test("bubble chart labels every sector without overlap and keeps labels inside the plot", () => {
+  // 复现 2026-11-27 普涨日：31 个行业挤在绘图区上缘一条带里
+  const items = Array.from({ length: 31 }, (_, i) => ({
+    name: `行业${i + 1}`,
+    x: 120 + (i % 16) * 26,
+    y: 40 + (i % 5) * 6,
+    r: 4 + (i % 3),
+  }));
+  const field = { left: 60, right: 840, top: 24, bottom: 262 };
+  const specs = charts.layoutBubbleLabels(items, field, [], "行业7");
+  assert.equal(specs.length, 31);
+  for (const spec of specs) {
+    assert.ok(spec.x >= field.left && spec.x + spec.w <= field.right, `${spec.name} 横向越出绘图区`);
+    assert.ok(spec.y >= field.top && spec.y + spec.h <= field.bottom, `${spec.name} 纵向越出绘图区`);
+    assert.ok(Number.isFinite(spec.x) && Number.isFinite(spec.y) && Number.isFinite(spec.w));
+  }
+  // 全部显示：标签盒两两不重叠（不是靠 hideOverlap 把名字藏掉）
+  for (let i = 0; i < specs.length; i++) {
+    for (let j = i + 1; j < specs.length; j++) {
+      const a = specs[i];
+      const b = specs[j];
+      const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      assert.equal(overlap, false, `${a.name} 与 ${b.name} 的标签重叠`);
+    }
+  }
+  assert.equal(specs.find((spec) => spec.name === "行业7").selected, true);
+  // 被挤到气泡带下方第二行及以下的标签带引线（竖直连回气泡），端点有限
+  const withLine = specs.filter((spec) => spec.line);
+  assert.ok(withLine.length > 0, "密集区应有引线标签");
+  for (const spec of withLine) {
+    for (const [x, y] of spec.line) assert.ok(Number.isFinite(x) && Number.isFinite(y));
+  }
+  // 空数据/单点不抛异常
+  assert.deepEqual(charts.layoutBubbleLabels([], field, []), []);
+  assert.equal(charts.layoutBubbleLabels(items.slice(0, 1), field, []).length, 1);
+});
+
 test("regime scatter never moves a point across the true boundaries", () => {
   const option = charts.regimeScatter(p, [{ ...row, ew_ret: 0, breadth: 0.5 }], null, "en");
   assert.deepEqual(option.series[1].data[0].value.slice(0, 2), [0, 50]);
