@@ -6,14 +6,34 @@ import { cumulativeReturns, escapeHtml } from "./html";
 
 const L = (lang: string, zh: string, en: string) => (lang === "en" ? en : zh);
 
-/** 行业排名迁移（单线）：20 日收益排名，日频（不再按周采样），只画当前选中行业。 */
+/**
+ * 窗口起始位置（dataZoom.start 百分比）：dates 为全量升序交易日，cutoff 为
+ * 「最后交易日 − N 个自然日」的日期。返回窗口首个交易日在全量序列里的百分比位置；
+ * 窗口内不足 minPoints 行时回退到最后 minPoints 行（春节等长假不空图）。
+ */
+export function zoomStartPercent(dates: string[], cutoff: string, minPoints = 2): number {
+  if (dates.length < 2 || !cutoff) return 0;
+  let index = dates.findIndex((d) => d >= cutoff);
+  if (index < 0) index = dates.length - 1;
+  if (dates.length - index < minPoints) index = Math.max(0, dates.length - minPoints);
+  return +((index / (dates.length - 1)) * 100).toFixed(4);
+}
+
+/**
+ * 行业排名迁移（单线）：20 日收益排名，日频，只画当前选中行业。
+ *
+ * 图表常驻全量（后端近 1 年）数据，`windowStart` 只是 dataZoom 的初始视窗；窗口切换时由
+ * Sectors 页面用 rAF 补间 dataZoom 实现动画（轴、折线、端点标签一起缩放 → 天然同步），
+ * 而不是每次 setOption 重建 series（那会重放「点先弹出、线再补画、轴与线不同步」的入场动画）。
+ */
 export function rankTrail(
   p: Palette,
   rows: SectorRank[],
   lang: string,
   selected: string | null,
+  windowStart = 0,
 ): EChartsOption {
-  // 窗口内唯一交易日，升序（日频；调用方已按自然日窗口截取，这里不再采样）。
+  // 全量唯一交易日，升序（日频；窗口由 dataZoom 视窗控制，不再切片）。
   const dates = [...new Set(rows.map((r) => r.trade_date))].sort();
   // 只保留选中行业的观测；按日期回查 rank20 / ret20（tooltip 用）。
   const selectedRows = selected ? rows.filter((r) => r.sw_l1 === selected) : [];
@@ -26,26 +46,41 @@ export function rankTrail(
     return { date, rank, ret20 };
   });
   const ranks = points.map((pt) => pt.rank).filter((v): v is number => v != null);
-  const latestRank = ranks.length ? ranks[ranks.length - 1] : null;
-  const maxRank = Math.max(1, ...ranks, latestRank ?? 1);
+  // y 轴固定按全量最大排名（排名落在 1..31 且不随窗口跳动，切换窗口时轴线不抖）。
+  const maxRank = Math.max(1, ...ranks);
   // 空数据也要有以选中行业命名的 1 条空线（旧测试/SSR 语义）。
   const seriesName = selected || L(lang, "选中行业", "Selected sector");
-  const showSymbol = dates.length <= 80;
   const fmtRank = (v: number | null) => (v == null ? "—" : `#${v}`);
   const fmtRet20 = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(1)}%`);
   const tipRow = (label: string, value: string) =>
     `<div style="display:flex;justify-content:space-between;gap:16px"><span>${label}</span><b>${value}</b></div>`;
+  const start = Math.min(Math.max(windowStart, 0), 100);
 
   return {
     ...baseChart(p),
     grid: { left: 8, right: 64, top: 14, bottom: 24, containLabel: true },
+    // 只允许页面 dispatchAction 驱动视窗：禁用滚轮/拖拽/双指缩放，避免误触改变窗口。
+    dataZoom: [
+      {
+        type: "inside",
+        start,
+        end: 100,
+        zoomLock: true,
+        zoomOnMouseWheel: false,
+        moveOnMouseMove: false,
+        moveOnMouseWheel: false,
+      },
+    ],
     tooltip: {
       ...baseChart(p).tooltip,
       trigger: "axis",
       formatter: (params: unknown) => {
-        // 单系列也按 ECharts 的 axis 触发语义拿到数组；dataIndex 回查该日期的 rank/ret20。
-        const arr = (Array.isArray(params) ? params : [params]) as { dataIndex?: number }[];
-        const pt = points[arr[0]?.dataIndex ?? 0];
+        // dataZoom(filterMode=filter) 之后 dataIndex 只是窗口内下标，按 axisValue(ISO 日期) 回查。
+        const arr = (Array.isArray(params) ? params : [params]) as { dataIndex?: number; axisValue?: string }[];
+        const first = arr[0];
+        const pt = first?.axisValue
+          ? points.find((q) => q.date === first.axisValue)
+          : points[first?.dataIndex ?? -1];
         if (!pt) return "";
         return `<div style="min-width:150px">
           <div style="font-family:monospace;font-size:12px;color:${p.muted};margin-bottom:4px">${escapeHtml(pt.date)}</div>
@@ -56,7 +91,9 @@ export function rankTrail(
     },
     xAxis: {
       type: "category",
-      data: dates.map(shortDate),
+      // 类目值用完整 ISO 日期：跨年时 MM/DD 会重复（如 2025-11-27 与 2026-11-27），
+      // 完整日期才能让 dataZoom/tooltip 唯一映射；刻度文字再由 formatter 缩成 MM/DD。
+      data: dates,
       boundaryGap: false,
       ...axisStyle(p),
       splitLine: { show: false },
@@ -64,7 +101,7 @@ export function rankTrail(
         ...axisStyle(p).axisLabel,
         fontSize: 11,
         hideOverlap: true,
-        interval: Math.max(1, Math.floor(dates.length / 5)),
+        formatter: (v: string) => shortDate(v),
       },
     },
     yAxis: {
@@ -83,9 +120,10 @@ export function rankTrail(
         name: seriesName,
         type: "line" as const,
         data: points.map((pt) => pt.rank),
-        showSymbol,
+        // 视窗内点数由 dataZoom 决定；符号只用小圆点（1 周 6 个点也看得清，6 个月 123 个点也不糊）。
+        showSymbol: true,
         symbol: "circle",
-        symbolSize: 3.4,
+        symbolSize: 2.6,
         smooth: 0.15,
         connectNulls: false,
         lineStyle: { color: p.copper, width: 2.2 },

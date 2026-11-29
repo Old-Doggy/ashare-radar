@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import type * as echarts from "echarts";
 import { api, type SectorDay, type SectorRank } from "../lib/api";
 import { useUI } from "../store/ui";
-import { paletteFor } from "../lib/theme";
+import { paletteFor, prefersReducedMotion } from "../lib/theme";
 import { money, pct, ratio, trendClass } from "../lib/format";
-import { RANK_WINDOWS, filterNaturalDays, windowLabel } from "../lib/ranges";
+import { RANK_WINDOWS, filterNaturalDays, naturalCutoff, windowLabel } from "../lib/ranges";
 import { sectorBubble } from "../lib/charts";
 import { treemapChart } from "../lib/charts2";
-import { monthlyPathChart, rankTrail, rotationPulse } from "../lib/charts3";
+import { monthlyPathChart, rankTrail, rotationPulse, zoomStartPercent } from "../lib/charts3";
 import { downloadDataUrl } from "../lib/download";
 import EChart, { type EChartHandle } from "../components/EChart";
 import { Card } from "../components/Card";
@@ -206,6 +207,58 @@ export default function Sectors() {
     () => filterNaturalDays(ranks ?? [], lastRankDate, win.days),
     [ranks, lastRankDate, win.days],
   );
+
+  // 卡片 05 的图表常驻全量（后端近 1 年）数据：窗口切换不再重建 series（那样会重放
+  // 「点先出、线后画、轴与线不同步」的入场动画），而是用 rAF 补间 dataZoom 视窗，
+  // 轴/折线/endLabel 一起平滑缩放 —— 动画天然同步。
+  const rankDatesAll = useMemo(() => [...new Set((ranks ?? []).map((r) => r.trade_date))].sort(), [ranks]);
+  const rankZoomTarget = useMemo(() => {
+    const last = lastRankDate || rankDatesAll[rankDatesAll.length - 1] || "";
+    return zoomStartPercent(rankDatesAll, naturalCutoff(last, win.days), 2);
+  }, [rankDatesAll, lastRankDate, win.days]);
+  const rankInstRef = useRef<echarts.ECharts | null>(null);
+  const rankZoomPctRef = useRef<number | null>(null);
+  const rankZoomCancelRef = useRef<(() => void) | null>(null);
+  if (rankZoomPctRef.current == null && rankDatesAll.length > 1) rankZoomPctRef.current = rankZoomTarget;
+  const rankChartOption = useMemo(
+    () => rankTrail(p, ranks ?? [], lang, selected, rankZoomPctRef.current ?? 0),
+    // 故意不依赖 rw：切窗口只动画 dataZoom（不重建 option），避免入场动画重放。
+    [p, ranks, lang, selected],
+  );
+  useEffect(() => {
+    const inst = rankInstRef.current;
+    if (!inst || inst.isDisposed() || rankDatesAll.length < 2) {
+      if (rankDatesAll.length > 1) rankZoomPctRef.current = rankZoomTarget;
+      return;
+    }
+    const from = rankZoomPctRef.current ?? rankZoomTarget;
+    if (Math.abs(from - rankZoomTarget) < 0.02) {
+      rankZoomPctRef.current = rankZoomTarget;
+      return;
+    }
+    rankZoomCancelRef.current?.();
+    if (prefersReducedMotion()) {
+      rankZoomPctRef.current = rankZoomTarget;
+      inst.dispatchAction({ type: "dataZoom", start: rankZoomTarget, end: 100 });
+      return;
+    }
+    // 360ms cubic-out：窗口越宽→越窄时线会平滑收拢，反向则平滑展开。
+    const startedAt = performance.now();
+    const duration = 360;
+    const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
+    let frame = 0;
+    const tick = (now: number) => {
+      const k = Math.min(1, (now - startedAt) / duration);
+      const pct = from + (rankZoomTarget - from) * easeOutCubic(k);
+      rankZoomPctRef.current = pct;
+      inst.dispatchAction({ type: "dataZoom", start: pct, end: 100 });
+      if (k < 1) frame = requestAnimationFrame(tick);
+      else rankZoomCancelRef.current = null;
+    };
+    frame = requestAnimationFrame(tick);
+    rankZoomCancelRef.current = () => cancelAnimationFrame(frame);
+  }, [rankZoomTarget, rankDatesAll.length]);
+  useEffect(() => () => rankZoomCancelRef.current?.(), []);
   // 信息框 + 下拉：全部从 winRows 计算（最新一天 = 窗口最后交易日）。
   const rankInfo = useMemo(() => {
     const byDate = new Map<string, Map<string, SectorRank>>();
@@ -332,8 +385,8 @@ export default function Sectors() {
               mode === "rot"
                 ? t("rotate.hint")
                 : zh
-                  ? "横轴行业等权收益，纵轴行业内上涨家数占比（平盘剔除），气泡大小按成交额缩放"
-                  : "x = EW return, y = breadth (adv/(adv+dec)), bubble size scales with turnover"
+                  ? "横轴行业等权收益，纵轴行业内上涨家数占比（平盘剔除），气泡大小按成交额缩放；行业名就近自动避让，放不下的悬浮气泡查看"
+                  : "x = EW return, y = breadth (adv/(adv+dec)), bubble size scales with turnover; labels avoid overlap and the rest are shown on hover"
             }
             padded={false}
             bodyClass="pt-0"
@@ -639,8 +692,14 @@ export default function Sectors() {
             <div className="h-[390px] px-2 pb-2">
               {(ranks?.length ?? 0) > 0 ? (
                 <EChart
-                  option={rankTrail(p, rankWinRows, lang, selected)}
+                  option={rankChartOption}
                   testId="rank-trail"
+                  onReady={(inst) => {
+                    rankInstRef.current = inst;
+                    return () => {
+                      if (rankInstRef.current === inst) rankInstRef.current = null;
+                    };
+                  }}
                   ariaLabel={zh ? "行业排名迁移" : "Sector rank trail"}
                 />
               ) : (

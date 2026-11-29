@@ -349,13 +349,14 @@ export function returnBreadth(p: Palette, rows: MarketDay[], lang: string, zoom?
 
 /* ---------------------------------------------------------------- 气泡标签布局
  * 31 个申万一级行业常常挤在「广度 85–100%」一条窄带里：ECharts 原生 label 互相遮挡，
- * 贴近上缘的标签还会被画布裁掉，只能靠 hideOverlap 隐藏一大半行业名。
- * 这里改为像素级确定性布局（纯函数，便于单测）：
- * - 上方主带里的点：名称按 x 排序后在气泡带下方按行排布，引线竖直连回气泡（行内 x 有序，
- *   引线互不交叉）；下方零散的点：名称贴在气泡左右侧，不占行；
- * - 标签盒不得互相重叠、不得盖住其它气泡、不得越出绘图区，并避开四角象限文字；
- * - 画布尺寸变化时由 renderItem 重新计算（缓存按 宽x高 失效）。
- * 说明：scatter 系列不支持 labelLine，故用 custom 系列绘制文字 + 引线。 */
+ * 贴近上缘的标签还会被画布裁掉；而引线式排布在密集数据下乱成一团，分不清谁是谁。
+ * 这里改为「就近直标 + 重要性优先 + 智能隐藏」（ECharts 官方 labelLayout.hideOverlap 与
+ * Jupyter Scatter 的 importance-based placement 同一思路）：
+ * - 每个标签先贴气泡正上方，放不下再小幅横移、下方或左右侧，始终保持紧邻自己的气泡；
+ * - 标签之间、标签与其它气泡、标签与四角象限文字都不重叠，且不越出画布；
+ * - 按重要性顺序占位（选中行业 → 涨跌幅两端 → 成交额大 → 其余），占不到位置的隐藏，
+ *   被隐藏的行业名仍可通过悬浮气泡的 tooltip 查看。
+ * 纯函数、确定性、与 ECharts 解耦，单测可直接断言。 */
 export interface BubbleLabelInput {
   name: string;
   /** 气泡中心像素坐标 */
@@ -371,11 +372,11 @@ export interface BubbleLabelBox {
   y: number;
   w: number;
   h: number;
-  /** 文本锚点：left=盒左对齐（气泡在右），center=居中，right=盒右对齐（气泡在左） */
+  /** 文本锚点：left=盒左对齐（气泡在左），center=居中，right=盒右对齐（气泡在右） */
   align: "left" | "center" | "right";
-  /** 引线（气泡边缘 → 标签边缘）；不需要引线时为 null */
-  line: [number, number][] | null;
   selected: boolean;
+  /** false = 与其它标签/气泡冲突而隐藏（悬浮气泡仍可在 tooltip 里看到名字） */
+  placed: boolean;
 }
 export interface BubbleLabelField {
   left: number;
@@ -414,23 +415,23 @@ function bubbleBoxCircleOverlap(box: BubbleLabelObstacle, cx: number, cy: number
   return (nx - cx) ** 2 + (ny - cy) ** 2 < radius * radius;
 }
 
-export function layoutBubbleLabels(
+export function placeBubbleLabels(
   items: BubbleLabelInput[],
   field: BubbleLabelField,
   obstacles: BubbleLabelObstacle[] = [],
-  selectedName?: string | null,
+  options: { selectedName?: string | null; priority?: number[] } = {},
 ): BubbleLabelBox[] {
-  const empty = (name: string): BubbleLabelBox => ({
-    name,
+  const selectedName = options.selectedName ?? null;
+  const boxes: BubbleLabelBox[] = items.map((it) => ({
+    name: it.name,
     x: field.left,
     y: field.top,
-    w: bubbleTextWidth(name),
+    w: bubbleTextWidth(it.name),
     h: BUBBLE_LABEL_HEIGHT,
     align: "center",
-    line: null,
-    selected: name === selectedName,
-  });
-  const boxes = items.map((it) => empty(it.name));
+    selected: it.name === selectedName,
+    placed: false,
+  }));
   if (!items.length) return boxes;
   const width = field.right - field.left;
   const height = field.bottom - field.top;
@@ -439,98 +440,58 @@ export function layoutBubbleLabels(
   const h = BUBBLE_LABEL_HEIGHT;
   const gap = 4;
   const minX = field.left + 2;
-  const minY = field.top + 2;
-  const maxY = Math.max(minY, field.bottom - 2 - h);
+  const maxY = Math.max(field.top + 2, field.bottom - 2 - h);
   const clampX = (x: number, w: number) => Math.min(Math.max(x, minX), Math.max(minX, field.right - 2 - w));
   const placed: BubbleLabelObstacle[] = [];
-  const fits = (box: BubbleLabelObstacle, selfIndex: number): boolean => {
+  const okay = (box: BubbleLabelObstacle, selfIndex: number): boolean => {
     if (box.x < minX - 0.5 || box.x + box.w > field.right - 2) return false;
-    if (box.y < minY || box.y > maxY) return false;
+    // 允许略微越过绘图区上缘（利用 grid 顶部留白），避免 100% 处的标签被画布裁掉。
+    if (box.y < field.top - 14 || box.y > maxY) return false;
     if (obstacles.some((o) => bubbleBoxesOverlap(box, o))) return false;
     if (placed.some((p) => bubbleBoxesOverlap(box, p))) return false;
     return !items.some((other, j) => j !== selfIndex && bubbleBoxCircleOverlap(box, other.x, other.y, other.r + 1.5));
   };
 
-  // 主带 = 气泡中心位于绘图区上部 55%；其余（如普跌象限里的银行）作为零散点处理。
-  const cluster: number[] = [];
-  const scattered: number[] = [];
-  items.forEach((it, i) => (it.y - field.top <= height * 0.55 ? cluster : scattered).push(i));
-
-  const gapX = 8;
-  const minRight = field.right - 2;
-  const availW = minRight - minX;
-
-  // 主带：按 x 排序后分行平铺在气泡带下方（行内 x 有序 → 引线不交叉）；
-  // 整块标签带避开四角象限文字、已放置标签和所有气泡（含下方零散点），必要时整体下移。
-  const sorted = [...cluster].sort((a, b) => items[a].x - items[b].x || items[a].y - items[b].y);
-  if (sorted.length) {
-    const bandBottom = Math.max(...sorted.map((i) => items[i].y + items[i].r));
-    const totalW = sorted.reduce((sum, i) => sum + boxes[i].w, 0) + gapX * (sorted.length - 1);
-    let rows = 1;
-    while (rows < 6 && totalW / rows > availW) rows++;
-    const perRow = Math.ceil(sorted.length / rows);
-    const rowH = h + 3;
-    const blockH = rows * rowH;
-    const groups: number[][] = [];
-    for (let r = 0; r < rows; r++) groups.push(sorted.slice(r * perRow, (r + 1) * perRow));
-    const groupLayout = (top: number) =>
-      groups.map((group, r) => {
-        const rowY = top + r * rowH;
-        const groupW = group.reduce((sum, i) => sum + boxes[i].w, 0) + gapX * (group.length - 1);
-        let cursor = minX + Math.max(0, (availW - groupW) / 2);
-        return group.map((i) => {
-          const w = boxes[i].w;
-          const x = Math.min(cursor, Math.max(minX, minRight - w));
-          cursor = x + w + gapX;
-          return { i, x: Math.max(minX, x), y: rowY, w, h };
-        });
-      });
-    const cleanAt = (top: number): boolean => {
-      if (top < minY || top + blockH > field.bottom - 2) return false;
-      return groupLayout(top)
-        .flat()
-        .every((b) => {
-          const box = { x: b.x, y: b.y, w: b.w, h: b.h };
-          if (obstacles.some((o) => bubbleBoxesOverlap(box, o))) return false;
-          if (placed.some((p) => bubbleBoxesOverlap(box, p))) return false;
-          return !items.some((other) => bubbleBoxCircleOverlap(box, other.x, other.y, other.r + 1.5));
-        });
-    };
-    let blockTop = bandBottom + gap;
-    for (let guard = 0; guard < 30 && !cleanAt(blockTop); guard++) blockTop += rowH;
-    if (!cleanAt(blockTop)) blockTop = Math.max(minY, field.bottom - 2 - blockH);
-    for (const row of groupLayout(blockTop)) {
-      for (const b of row) {
-        const box = { x: b.x, y: b.y, w: b.w, h };
-        placed.push(box);
-        const line: [number, number][] | null =
-          b.y > items[b.i].y + items[b.i].r + gap + 2
-            ? [
-                [items[b.i].x, items[b.i].y + items[b.i].r + 1],
-                [b.x + b.w / 2, b.y - 1],
-              ]
-            : null;
-        boxes[b.i] = { ...boxes[b.i], ...box, align: "center", line };
+  // 重要性优先：调用方给的 priority（选中/涨跌两端/大成交额），其余按 x 从左到右兜底。
+  const order: number[] = [];
+  const seen = new Set<number>();
+  (options.priority ?? []).forEach((i) => {
+    if (i >= 0 && i < items.length && !seen.has(i)) {
+      seen.add(i);
+      order.push(i);
+    }
+  });
+  items
+    .map((_, i) => i)
+    .sort((a, b) => items[a].x - items[b].x || items[a].y - items[b].y)
+    .forEach((i) => {
+      if (!seen.has(i)) {
+        seen.add(i);
+        order.push(i);
       }
-    }
-  }
+    });
 
-  // 零散点：先贴气泡右侧，再左侧，再上下逐行，保持靠近气泡。
-  for (const i of scattered) {
-    const it = items[i];
-    const w = boxes[i].w;
-    const candidates: { x: number; y: number; align: BubbleLabelBox["align"] }[] = [
-      { x: clampX(it.x + it.r + gap, w), y: it.y - h / 2, align: "left" },
-      { x: clampX(it.x - it.r - gap - w, w), y: it.y - h / 2, align: "right" },
-    ];
-    for (let k = 0; k < 6; k++) {
-      candidates.push({ x: clampX(it.x - w / 2, w), y: it.y + it.r + gap + k * (h + 2), align: "center" });
-      candidates.push({ x: clampX(it.x - w / 2, w), y: it.y - it.r - gap - h - k * (h + 2), align: "center" });
+  for (const idx of order) {
+    const it = items[idx];
+    const w = boxes[idx].w;
+    const candidates: { x: number; y: number; align: BubbleLabelBox["align"] }[] = [];
+    // 上方/下方：先正对气泡，再小幅横移躲开相邻气泡与标签
+    for (const dx of [0, -w * 0.36, w * 0.36, -w * 0.72, w * 0.72]) {
+      candidates.push({ x: clampX(it.x - w / 2 + dx, w), y: it.y - it.r - gap - h, align: "center" });
+      candidates.push({ x: clampX(it.x - w / 2 + dx, w), y: it.y + it.r + gap, align: "center" });
     }
-    const chosen = candidates.find((c) => fits({ x: c.x, y: c.y, w, h }, i)) ?? candidates[0];
-    const box = { x: clampX(chosen.x, w), y: Math.min(Math.max(chosen.y, minY), maxY), w, h };
-    placed.push(box);
-    boxes[i] = { ...boxes[i], ...box, align: chosen.align, line: null };
+    // 左右贴身
+    candidates.push({ x: clampX(it.x + it.r + gap, w), y: it.y - h / 2, align: "left" });
+    candidates.push({ x: clampX(it.x - it.r - gap - w, w), y: it.y - h / 2, align: "right" });
+    // 再允许上/下多让一行（仍紧邻气泡带）
+    for (const dy of [h + 2, 2 * (h + 2)]) {
+      candidates.push({ x: clampX(it.x - w / 2, w), y: it.y - it.r - gap - h - dy, align: "center" });
+      candidates.push({ x: clampX(it.x - w / 2, w), y: it.y + it.r + gap + dy, align: "center" });
+    }
+    const hit = candidates.find((c) => okay({ x: c.x, y: c.y, w, h }, idx));
+    if (!hit) continue; // 放不下 → 隐藏，悬浮气泡仍可从 tooltip 看到名字
+    boxes[idx] = { ...boxes[idx], x: hit.x, y: hit.y, align: hit.align, placed: true };
+    placed.push({ x: hit.x, y: hit.y, w, h });
   }
   return boxes;
 }
@@ -570,14 +531,32 @@ export function sectorBubble(p: Palette, sectors: SectorDay[], lang: string, sel
     { xAxis: xb, yAxis: yb, itemStyle: { color } },
   ];
 
+  // 标签优先级：选中行业 → 涨跌幅两端 → 成交额最大的几只 → 其余按 x 兜底；
+  // 密集行情下只画能「就近放下」的标签，隐藏的行业名仍可从悬浮 tooltip 看到。
+  const priority: number[] = [];
+  const wanted: string[] = [];
+  if (selected) wanted.push(selected);
+  const byRet = [...pts].sort((a, b) => b.value[0] - a.value[0]);
+  [byRet[0], byRet[1], byRet[2], byRet[byRet.length - 1], byRet[byRet.length - 2]].forEach((pt) => {
+    if (pt?.name) wanted.push(pt.name);
+  });
+  [...pts]
+    .sort((a, b) => (b.value[2] || 0) - (a.value[2] || 0))
+    .slice(0, 6)
+    .forEach((pt) => wanted.push(pt.name));
+  wanted.forEach((name) => {
+    const i = pts.findIndex((pt) => pt.name === name);
+    if (i >= 0 && !priority.includes(i)) priority.push(i);
+  });
+
   // 标签层：按当前画布像素尺寸惰性算一次布局（ECharts resize 后 renderItem 会用新尺寸重算）。
-  let layoutCache: { key: string; specs: BubbleLabelBox[] } | null = null;
-  const labelSpecs = (api: any): BubbleLabelBox[] => {
+  let layoutCache: { key: string; boxes: BubbleLabelBox[] } | null = null;
+  const labelBoxes = (api: any): BubbleLabelBox[] => {
     const width = api.getWidth();
     const height = api.getHeight();
     const key = `${Math.round(width)}x${Math.round(height)}`;
-    if (layoutCache?.key === key) return layoutCache.specs;
-    let specs: BubbleLabelBox[] = [];
+    if (layoutCache?.key === key) return layoutCache.boxes;
+    let boxes: BubbleLabelBox[] = [];
     if (width >= 40 && height >= 30) {
       const c = (xy: [number, number]) => api.coord(xy) as [number, number];
       const field = {
@@ -603,10 +582,10 @@ export function sectorBubble(p: Palette, sectors: SectorDay[], lang: string, sel
         { x: field.left + 2, y: field.bottom - 17, w: 66, h: 15 },
         { x: field.right - 76, y: field.bottom - 17, w: 74, h: 15 },
       ];
-      specs = layoutBubbleLabels(items, field, obstacles, selected ?? null);
+      boxes = placeBubbleLabels(items, field, obstacles, { selectedName: selected ?? null, priority });
     }
-    layoutCache = { key, specs };
-    return specs;
+    layoutCache = { key, boxes };
+    return boxes;
   };
 
   return {
@@ -657,8 +636,8 @@ export function sectorBubble(p: Palette, sectors: SectorDay[], lang: string, sel
         symbolSize: (val: number[]) => 28 * Math.sqrt((val[2] || 0) / maxAmt),
         itemStyle: { opacity: 0.82, borderColor: p.panel, borderWidth: 1 },
         emphasis: { itemStyle: { opacity: 1, borderColor: p.text, borderWidth: 1 }, scale: 1.12 },
-        // 名称标签交给下方 custom 系列：原生 label 在 31 行业挤成一条带时会互相遮挡、
-        // 贴顶的还会被画布裁掉；custom 层用 layoutBubbleLabels 做引线式避让。
+        // 名称交给下方 custom 文字层：31 行业挤成一条带时原生 label 会互相遮挡、贴顶被裁；
+        // 自定义层做「就近直标 + 冲突隐藏」，悬浮气泡仍可从 tooltip 看到被隐藏的行业名。
         label: { show: false },
         markLine: {
           silent: true,
@@ -678,32 +657,16 @@ export function sectorBubble(p: Palette, sectors: SectorDay[], lang: string, sel
         },
       },
       {
-        // 引线层：z 低于文字层，穿过标签带时被文字光晕盖住；颜色跟气泡象限色，便于对应。
-        type: "custom",
-        silent: true,
-        z: 8,
-        animation: false,
-        data: pts.map((pt) => ({ name: pt.name, value: pt.value })),
-        renderItem: (params: any, api: any) => {
-          const spec = labelSpecs(api)[params.dataIndex];
-          if (!spec?.line) return null;
-          return {
-            type: "polyline",
-            shape: { points: spec.line },
-            style: { stroke: pts[params.dataIndex].itemStyle.color, lineWidth: 0.8, fill: null, opacity: 0.32 },
-          };
-        },
-      },
-      {
-        // 行业名标签层（scatter 不支持 labelLine，只能自定义绘制；silent 不影响气泡点击/悬浮）。
+        // 行业名文字层（scatter 不方便做冲突隐藏，故用 custom 层；silent 不影响气泡点击/悬浮）。
+        // 只绘制 placeBubbleLabels 判定为「能就近放下」的标签，隐藏的行业名在 tooltip 里可查。
         type: "custom",
         silent: true,
         z: 10,
         animation: false,
         data: pts.map((pt) => ({ name: pt.name, value: pt.value })),
         renderItem: (params: any, api: any) => {
-          const spec = labelSpecs(api)[params.dataIndex];
-          if (!spec) return null;
+          const spec = labelBoxes(api)[params.dataIndex];
+          if (!spec?.placed) return null;
           const anchorX =
             spec.align === "left" ? spec.x : spec.align === "right" ? spec.x + spec.w : spec.x + spec.w / 2;
           return {
@@ -718,7 +681,7 @@ export function sectorBubble(p: Palette, sectors: SectorDay[], lang: string, sel
               fontFamily: BUBBLE_LABEL_FONT_FAMILY,
               fill: spec.selected ? p.text : p.text2,
               fontWeight: spec.selected ? 600 : 400,
-              // 与卡片底色同色的描边当作文字光晕，压在象限底色/引线上仍可读。
+              // 与卡片底色同色的描边当作文字光晕，压在象限底色/气泡上仍可读。
               stroke: p.panel,
               lineWidth: 3,
             },

@@ -40,7 +40,7 @@ test("sector quadrants match return on x and breadth on y", () => {
   assert.equal(option.graphic.find((g) => g.right && g.bottom).style.text, "Narrow rally");
 });
 
-test("bubble chart labels every sector without overlap and keeps labels inside the plot", () => {
+test("bubble chart labels as many sectors as fit, without overlap and next to their own bubble", () => {
   // 复现 2026-11-27 普涨日：31 个行业挤在绘图区上缘一条带里
   const items = Array.from({ length: 31 }, (_, i) => ({
     name: `行业${i + 1}`,
@@ -48,33 +48,40 @@ test("bubble chart labels every sector without overlap and keeps labels inside t
     y: 40 + (i % 5) * 6,
     r: 4 + (i % 3),
   }));
-  const field = { left: 60, right: 840, top: 24, bottom: 262 };
-  const specs = charts.layoutBubbleLabels(items, field, [], "行业7");
+  const field = { left: 60, right: 840, top: 24, bottom: 268 };
+  const specs = charts.placeBubbleLabels(items, field, [], { selectedName: "行业7", priority: [6] });
   assert.equal(specs.length, 31);
-  for (const spec of specs) {
+  const shown = specs.filter((spec) => spec.placed);
+  // 密集场景不靠引线：能就近放下的尽量显示（实验基准 22/31），放不下的隐藏
+  assert.ok(shown.length >= 15, `密集气泡应尽量多显示名称（实际 ${shown.length}/31）`);
+  for (const spec of shown) {
     assert.ok(spec.x >= field.left && spec.x + spec.w <= field.right, `${spec.name} 横向越出绘图区`);
-    assert.ok(spec.y >= field.top && spec.y + spec.h <= field.bottom, `${spec.name} 纵向越出绘图区`);
+    assert.ok(spec.y >= field.top - 14 && spec.y + spec.h <= field.bottom, `${spec.name} 纵向越出绘图区`);
     assert.ok(Number.isFinite(spec.x) && Number.isFinite(spec.y) && Number.isFinite(spec.w));
   }
-  // 全部显示：标签盒两两不重叠（不是靠 hideOverlap 把名字藏掉）
-  for (let i = 0; i < specs.length; i++) {
-    for (let j = i + 1; j < specs.length; j++) {
-      const a = specs[i];
-      const b = specs[j];
+  // 显示的标签两两不重叠（冲突的已被隐藏，而不是叠在一起）
+  for (let i = 0; i < shown.length; i++) {
+    for (let j = i + 1; j < shown.length; j++) {
+      const a = shown[i];
+      const b = shown[j];
       const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
       assert.equal(overlap, false, `${a.name} 与 ${b.name} 的标签重叠`);
     }
   }
-  assert.equal(specs.find((spec) => spec.name === "行业7").selected, true);
-  // 被挤到气泡带下方第二行及以下的标签带引线（竖直连回气泡），端点有限
-  const withLine = specs.filter((spec) => spec.line);
-  assert.ok(withLine.length > 0, "密集区应有引线标签");
-  for (const spec of withLine) {
-    for (const [x, y] of spec.line) assert.ok(Number.isFinite(x) && Number.isFinite(y));
-  }
+  // 标签必须紧邻自己的气泡（不允许被甩到很远处，避免"分不清谁是谁"）
+  shown.forEach((spec) => {
+    const it = items[specs.indexOf(spec)];
+    const cx = spec.x + spec.w / 2;
+    const cy = spec.y + spec.h / 2;
+    assert.ok(Math.abs(cx - it.x) <= 60 && Math.abs(cy - it.y) <= 60, `${spec.name} 标签离气泡过远`);
+  });
+  // 重要性优先：选中行业必须显示
+  assert.equal(shown.some((spec) => spec.name === "行业7" && spec.selected), true);
   // 空数据/单点不抛异常
-  assert.deepEqual(charts.layoutBubbleLabels([], field, []), []);
-  assert.equal(charts.layoutBubbleLabels(items.slice(0, 1), field, []).length, 1);
+  assert.deepEqual(charts.placeBubbleLabels([], field, []), []);
+  const single = charts.placeBubbleLabels(items.slice(0, 1), field, []);
+  assert.equal(single.length, 1);
+  assert.equal(single[0].placed, true);
 });
 
 test("regime scatter never moves a point across the true boundaries", () => {
@@ -128,22 +135,47 @@ test("selected rank line remains selectable even with an empty rank history", ()
   assert.equal(option.series[0].name, "Synthetic");
 });
 
-test("rank trail draws one daily line for the selected sector only", () => {
+test("rank trail window uses synchronized dataZoom animation instead of re-creating the series", () => {
   const rows = [
     { trade_date: "2026-11-10", sw_l1: "Synthetic", rank20: 3, ret20: 0.02 },
     { trade_date: "2026-11-11", sw_l1: "Synthetic", rank20: 5, ret20: -0.01 },
     { trade_date: "2026-11-10", sw_l1: "Other", rank20: 1, ret20: 0.04 },
     { trade_date: "2026-11-11", sw_l1: "Other", rank20: 2, ret20: 0.03 },
   ];
-  const option = charts.rankTrail(p, rows, "en", "Synthetic");
+  const option = charts.rankTrail(p, rows, "en", "Synthetic", 40);
   assert.equal(option.series.length, 1);
   assert.equal(option.series[0].name, "Synthetic");
   assert.deepEqual(option.series[0].data, [3, 5]);
-  assert.equal(option.xAxis.data.length, 2);
+  // 类目用完整 ISO 日期（跨年 MM/DD 会重复：2025-11-27 / 2026-11-27），刻度文字再缩成 MM/DD
+  assert.deepEqual(option.xAxis.data, ["2026-11-10", "2026-11-11"]);
+  assert.equal(option.xAxis.axisLabel.formatter("2026-11-10"), "11/10");
+  // 窗口切换靠 dataZoom 视窗 + 页面 rAF 补间：ECharts 动画保持开启，不是靠关动画掩盖问题
+  assert.notEqual(option.animation, false);
+  assert.equal(option.dataZoom.length, 1);
+  assert.equal(option.dataZoom[0].start, 40);
+  assert.equal(option.dataZoom[0].end, 100);
+  assert.equal(option.dataZoom[0].zoomLock, true);
   assert.equal(option.yAxis.inverse, true);
   assert.equal(option.yAxis.min, 1);
   assert.equal(option.yAxis.max, 5);
   assert.ok(!option.legend || option.legend.show === false);
+  // dataZoom(filterMode=filter) 后 dataIndex 只是窗口内下标，tooltip 必须按 axisValue(ISO) 回查
+  const tip = option.tooltip.formatter([{ dataIndex: 0, axisValue: "2026-11-11" }]);
+  assert.ok(tip.includes("2026-11-11"));
+  assert.ok(tip.includes("#5"));
+  assert.ok(tip.includes("-1.0%"));
+});
+
+test("zoom window start maps a natural-day cutoff to dataZoom percent", () => {
+  const dates = ["2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16"];
+  assert.equal(charts.zoomStartPercent(dates, "2026-11-01"), 0);
+  assert.equal(charts.zoomStartPercent(dates, "2026-11-13"), 75);
+  // 窗口内不足 2 个交易日时回退到最后 2 个点（春节等长假不空图）
+  assert.equal(charts.zoomStartPercent(dates, "2026-11-16"), 75);
+  assert.equal(charts.zoomStartPercent(dates, "2026-11-20"), 75);
+  assert.equal(charts.zoomStartPercent(["2026-11-10"], "2026-11-01"), 0);
+  assert.equal(charts.zoomStartPercent([], "2026-11-01"), 0);
+  assert.equal(charts.zoomStartPercent(dates, ""), 0);
 });
 
 test("limit-up and limit-down bars are stacked on the same category centre", () => {
