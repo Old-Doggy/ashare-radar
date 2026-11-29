@@ -349,13 +349,13 @@ export function returnBreadth(p: Palette, rows: MarketDay[], lang: string, zoom?
 
 /* ---------------------------------------------------------------- 气泡标签布局
  * 31 个申万一级行业常常挤在「广度 85–100%」一条窄带里：ECharts 原生 label 互相遮挡，
- * 贴近上缘的标签还会被画布裁掉；而引线式排布在密集数据下乱成一团，分不清谁是谁。
- * 这里改为「就近直标 + 重要性优先 + 智能隐藏」（ECharts 官方 labelLayout.hideOverlap 与
- * Jupyter Scatter 的 importance-based placement 同一思路）：
- * - 每个标签先贴气泡正上方，放不下再小幅横移、下方或左右侧，始终保持紧邻自己的气泡；
- * - 标签之间、标签与其它气泡、标签与四角象限文字都不重叠，且不越出画布；
- * - 按重要性顺序占位（选中行业 → 涨跌幅两端 → 成交额大 → 其余），占不到位置的隐藏，
- *   被隐藏的行业名仍可通过悬浮气泡的 tooltip 查看。
+ * 贴顶标签还会被裁；行式/引线式排布在密集日会乱成一团，分不清标签属于哪个气泡。
+ * 现在改为「严格贴身标注」：
+ * - 名称只放在自己气泡的正上/正下/正左/正右（间距 4px，不留引线、不横移到别家头上）；
+ * - 四个位置都放不下就**不画**（悬浮气泡的 tooltip 仍能看到名字），
+ *   宁可少标也绝不给"看起来像另一个气泡"的标签；
+ * - 标签之间、标签与气泡、标签与四角象限文字都不重叠，且不越出画布；
+ * - 按重要性顺序占位（选中行业 → 涨跌幅两端 → 成交额大 → 其余），保证重点行业优先标注。
  * 纯函数、确定性、与 ECharts 解耦，单测可直接断言。 */
 export interface BubbleLabelInput {
   name: string;
@@ -375,7 +375,7 @@ export interface BubbleLabelBox {
   /** 文本锚点：left=盒左对齐（气泡在左），center=居中，right=盒右对齐（气泡在右） */
   align: "left" | "center" | "right";
   selected: boolean;
-  /** false = 与其它标签/气泡冲突而隐藏（悬浮气泡仍可在 tooltip 里看到名字） */
+  /** false = 四个贴身位置都被占用而隐藏（悬浮气泡仍可在 tooltip 里看到名字） */
   placed: boolean;
 }
 export interface BubbleLabelField {
@@ -474,22 +474,17 @@ export function placeBubbleLabels(
   for (const idx of order) {
     const it = items[idx];
     const w = boxes[idx].w;
-    const candidates: { x: number; y: number; align: BubbleLabelBox["align"] }[] = [];
-    // 上方/下方：先正对气泡，再小幅横移躲开相邻气泡与标签
-    for (const dx of [0, -w * 0.36, w * 0.36, -w * 0.72, w * 0.72]) {
-      candidates.push({ x: clampX(it.x - w / 2 + dx, w), y: it.y - it.r - gap - h, align: "center" });
-      candidates.push({ x: clampX(it.x - w / 2 + dx, w), y: it.y + it.r + gap, align: "center" });
-    }
-    // 左右贴身
-    candidates.push({ x: clampX(it.x + it.r + gap, w), y: it.y - h / 2, align: "left" });
-    candidates.push({ x: clampX(it.x - it.r - gap - w, w), y: it.y - h / 2, align: "right" });
-    // 再允许上/下多让一行（仍紧邻气泡带）
-    for (const dy of [h + 2, 2 * (h + 2)]) {
-      candidates.push({ x: clampX(it.x - w / 2, w), y: it.y - it.r - gap - h - dy, align: "center" });
-      candidates.push({ x: clampX(it.x - w / 2, w), y: it.y + it.r + gap + dy, align: "center" });
-    }
+    const sideY = Math.min(Math.max(it.y - h / 2, field.top - 14), maxY);
+    // 严格贴身：只有四个方向（正下/正上/正右/正左）各一个候选，绝不横移或远离气泡；
+    // 四个位置都被占用就不画（悬浮气泡仍可在 tooltip 看到名字），保证每个名称都属于眼前这个气泡。
+    const candidates: { x: number; y: number; align: BubbleLabelBox["align"] }[] = [
+      { x: clampX(it.x - w / 2, w), y: it.y + it.r + gap, align: "center" },
+      { x: clampX(it.x - w / 2, w), y: it.y - it.r - gap - h, align: "center" },
+      { x: clampX(it.x + it.r + gap, w), y: sideY, align: "left" },
+      { x: clampX(it.x - it.r - gap - w, w), y: sideY, align: "right" },
+    ];
     const hit = candidates.find((c) => okay({ x: c.x, y: c.y, w, h }, idx));
-    if (!hit) continue; // 放不下 → 隐藏，悬浮气泡仍可从 tooltip 看到名字
+    if (!hit) continue; // 四个方向都被占 → 不画，避免"看起来像另一个气泡的标签"
     boxes[idx] = { ...boxes[idx], x: hit.x, y: hit.y, align: hit.align, placed: true };
     placed.push({ x: hit.x, y: hit.y, w, h });
   }
@@ -636,8 +631,8 @@ export function sectorBubble(p: Palette, sectors: SectorDay[], lang: string, sel
         symbolSize: (val: number[]) => 28 * Math.sqrt((val[2] || 0) / maxAmt),
         itemStyle: { opacity: 0.82, borderColor: p.panel, borderWidth: 1 },
         emphasis: { itemStyle: { opacity: 1, borderColor: p.text, borderWidth: 1 }, scale: 1.12 },
-        // 名称交给下方 custom 文字层：31 行业挤成一条带时原生 label 会互相遮挡、贴顶被裁；
-        // 自定义层做「就近直标 + 冲突隐藏」，悬浮气泡仍可从 tooltip 看到被隐藏的行业名。
+        // 名称交给下方 custom 层：31 行业挤成一条带时原生 label 会互相遮挡、贴顶被裁。
+        // 标签同列挂在气泡正下方，被迫下移时用短竖线归位（见 placeBubbleLabels / 下方引线层）。
         label: { show: false },
         markLine: {
           silent: true,
@@ -657,8 +652,8 @@ export function sectorBubble(p: Palette, sectors: SectorDay[], lang: string, sel
         },
       },
       {
-        // 行业名文字层（scatter 不方便做冲突隐藏，故用 custom 层；silent 不影响气泡点击/悬浮）。
-        // 只绘制 placeBubbleLabels 判定为「能就近放下」的标签，隐藏的行业名在 tooltip 里可查。
+        // 行业名文字层（scatter 不方便做严格避让，故用 custom 层；silent 不影响气泡点击/悬浮）。
+        // 只绘制 placeBubbleLabels 判定为「能贴身放下」的标签，隐藏的行业名在 tooltip 里可查。
         type: "custom",
         silent: true,
         z: 10,

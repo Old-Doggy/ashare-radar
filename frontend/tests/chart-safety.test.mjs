@@ -1,4 +1,4 @@
-import test from "node:test";
+﻿import test from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -40,7 +40,7 @@ test("sector quadrants match return on x and breadth on y", () => {
   assert.equal(option.graphic.find((g) => g.right && g.bottom).style.text, "Narrow rally");
 });
 
-test("bubble chart labels as many sectors as fit, without overlap and next to their own bubble", () => {
+test("bubble labels are strictly adjacent to their own bubble or hidden", () => {
   // 复现 2026-11-27 普涨日：31 个行业挤在绘图区上缘一条带里
   const items = Array.from({ length: 31 }, (_, i) => ({
     name: `行业${i + 1}`,
@@ -52,14 +52,12 @@ test("bubble chart labels as many sectors as fit, without overlap and next to th
   const specs = charts.placeBubbleLabels(items, field, [], { selectedName: "行业7", priority: [6] });
   assert.equal(specs.length, 31);
   const shown = specs.filter((spec) => spec.placed);
-  // 密集场景不靠引线：能就近放下的尽量显示（实验基准 22/31），放不下的隐藏
-  assert.ok(shown.length >= 15, `密集气泡应尽量多显示名称（实际 ${shown.length}/31）`);
+  assert.ok(shown.length >= 18, `密集场景贴身标注数（实际 ${shown.length}/31）`);
   for (const spec of shown) {
     assert.ok(spec.x >= field.left && spec.x + spec.w <= field.right, `${spec.name} 横向越出绘图区`);
     assert.ok(spec.y >= field.top - 14 && spec.y + spec.h <= field.bottom, `${spec.name} 纵向越出绘图区`);
-    assert.ok(Number.isFinite(spec.x) && Number.isFinite(spec.y) && Number.isFinite(spec.w));
   }
-  // 显示的标签两两不重叠（冲突的已被隐藏，而不是叠在一起）
+  // 显示的标签两两不重叠
   for (let i = 0; i < shown.length; i++) {
     for (let j = i + 1; j < shown.length; j++) {
       const a = shown[i];
@@ -68,12 +66,18 @@ test("bubble chart labels as many sectors as fit, without overlap and next to th
       assert.equal(overlap, false, `${a.name} 与 ${b.name} 的标签重叠`);
     }
   }
-  // 标签必须紧邻自己的气泡（不允许被甩到很远处，避免"分不清谁是谁"）
+  // 严格贴身：每个标签都在自己气泡的正上/正下/正左/正右（不横移、不远离）
   shown.forEach((spec) => {
     const it = items[specs.indexOf(spec)];
     const cx = spec.x + spec.w / 2;
     const cy = spec.y + spec.h / 2;
-    assert.ok(Math.abs(cx - it.x) <= 60 && Math.abs(cy - it.y) <= 60, `${spec.name} 标签离气泡过远`);
+    const nearX = Math.min(Math.max(it.x, spec.x), spec.x + spec.w);
+    const nearY = Math.min(Math.max(it.y, spec.y), spec.y + spec.h);
+    const dist = Math.hypot(nearX - it.x, nearY - it.y);
+    assert.ok(dist <= it.r + 4 + 4, `${spec.name} 未紧贴自己的气泡（距离 ${dist.toFixed(1)}px）`);
+    const vertical = Math.abs(cx - it.x) <= 3;
+    const horizontal = Math.abs(cy - it.y) <= 3;
+    assert.ok(vertical || horizontal, `${spec.name} 不在气泡正上/正下/正左/正右`);
   });
   // 重要性优先：选中行业必须显示
   assert.equal(shown.some((spec) => spec.name === "行业7" && spec.selected), true);

@@ -383,7 +383,7 @@ export default function Today() {
                 ))}
               </div>
             }
-            prov={zh ? "横轴行业等权收益，纵轴行业内上涨占比，气泡面积按成交额；行业名就近自动避让，放不下的悬浮气泡查看" : "x = sector EW return, y = breadth, area = turnover; labels avoid overlap, the rest appear on hover"}
+            prov={zh ? "横轴行业等权收益，纵轴行业内上涨占比，气泡面积按成交额；行业名只标注能无歧义贴住气泡的（正上/正下/正左/正右），未标注的悬浮气泡即可在 tooltip 看到行业名" : "x = sector EW return, y = breadth, area = turnover; only labels that can sit unambiguously right next to their bubble are drawn — hover any bubble to read the rest"}
             padded={false}
             bodyClass="pt-0"
             footer={
