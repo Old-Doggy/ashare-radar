@@ -105,12 +105,12 @@ export default function Briefing() {
 
       <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
         <div className="rounded-lg border border-[#e4e7ec] p-3">
-          <div className="text-[12px] font-semibold text-[#344054]">{L("近 60 日：收益 × 广度", "Last 60 sessions: return × breadth")}</div>
+          <div className="text-[12px] font-semibold text-[#344054]">{L("近 3 个月（60 个交易日）：收益 × 广度", "Last 3 months (60 sessions): return × breadth")}</div>
           <div className="mt-1 text-[11px] text-[#98a2b3]">{L("柱：等权收益 · 线：沪深300 · 下：上涨占比", "Bars: EW return · line: CSI 300 · lower: breadth")}</div>
           <div className="mt-2 h-[260px]">
             <EChart
               option={{ ...returnBreadth(p, recent, lang), animation: false }}
-              ariaLabel={L("近 60 日收益与广度：柱为等权收益，线为沪深300，下图为上涨占比", "Last 60 sessions return and breadth: bars are equal-weight return, line is CSI 300, lower panel is breadth")}
+              ariaLabel={L("近 3 个月（60 个交易日）收益与广度：柱为等权收益，线为沪深300，下图为上涨占比", "Last 3 months (60 sessions) return and breadth: bars are equal-weight return, line is CSI 300, lower panel is breadth")}
             />
           </div>
         </div>

@@ -357,7 +357,11 @@ export default function Market() {
                   <i className="inline-block h-[7px] w-[3px] rounded-sm" style={{ background: p.text2, opacity: 0.5 }} />
                   {zh ? "5日均值" : "5-session"}
                 </span>
-                <span className="flex items-center gap-1">
+                <span
+                  className="flex items-center gap-1"
+                  title={zh ? "20 个交易日" : "20 sessions"}
+                  aria-label={zh ? "20 个交易日" : "20 sessions"}
+                >
                   <i className="inline-block h-[2px] w-4" style={{ background: p.accent }} />
                   20D
                 </span>

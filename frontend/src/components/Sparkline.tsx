@@ -62,8 +62,12 @@ export function sparklineGeometry(
   return { hasData: true, line, area, lastPoint, firstValue: finite[0] ?? null, lastValue: finite[finite.length - 1] ?? null };
 }
 
+/**
+ * 默认可访问性文案：窗口统一按自然日表述，并注明实际是 20 个交易日
+ * （指标窗口仍按交易日截取，只改表述，不改算法）。
+ */
 export const sparklineLabel = (lang: string, sessions = 20): string =>
-  lang === "en" ? `Trend over the last ${sessions} sessions` : `近 ${sessions} 个交易日走势`;
+  lang === "en" ? `Trend over the last month (${sessions} sessions)` : `近 1 个月（${sessions} 个交易日）走势`;
 
 export function Sparkline({ values, tone = "neutral", width = 84, height = 26, fill = true, lang = "zh", label }: Props) {
   const geometry = sparklineGeometry(values, width, height);

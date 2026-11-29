@@ -1,14 +1,15 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { api, type SectorDay } from "../lib/api";
+import { api, type SectorDay, type SectorRank } from "../lib/api";
 import { useUI } from "../store/ui";
 import { paletteFor } from "../lib/theme";
 import { money, pct, ratio, trendClass } from "../lib/format";
+import { RANK_WINDOWS, filterNaturalDays, windowLabel } from "../lib/ranges";
 import { sectorBubble } from "../lib/charts";
 import { treemapChart } from "../lib/charts2";
-import { monthlyPathChart, rotationBump, rotationPulse } from "../lib/charts3";
+import { monthlyPathChart, rankTrail, rotationPulse } from "../lib/charts3";
 import { downloadDataUrl } from "../lib/download";
 import EChart, { type EChartHandle } from "../components/EChart";
 import { Card } from "../components/Card";
@@ -17,7 +18,7 @@ import { DataState } from "../components/DataState";
 import { Segmented } from "../components/Segmented";
 import { RotationPanel, type RotationPanelHandle } from "../components/RotationPanel";
 import { RotationDataState } from "../components/RotationDataState";
-import { cumulativePath } from "../lib/viewMetrics";
+import { cumulativePath, pickRange } from "../lib/viewMetrics";
 import {
   breadthBasisText,
   distributionDomain,
@@ -28,6 +29,18 @@ import {
   sortSectorBoard,
 } from "../lib/rotation";
 import { PageHead } from "../components/PageHead";
+
+/** 卡片 05 信息框：20 日收益（小数 → ±x.x%，缺失 —）。 */
+const fmtRet20 = (v: number | null): string =>
+  v == null ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
+
+/** 卡片 05 信息框：较窗口起点的名次变化（正 = 上升；0/缺失单独处理）。 */
+const fmtRankDelta = (v: number | null, zh: boolean): string => {
+  if (v == null) return "—";
+  const unit = zh ? "名" : "places";
+  if (v === 0) return `0 ${unit}`;
+  return `${v > 0 ? "+" : "−"}${Math.abs(v)} ${unit}`;
+};
 
 export default function Sectors() {
   const { t, i18n } = useTranslation();
@@ -52,6 +65,24 @@ export default function Sectors() {
     else next.delete("sector");
     setParams(next, { replace: true });
   };
+
+  // 卡片 05 窗口：URL `rw`，默认 6M；非法值回退 6M 并改写 URL（replace，保留 sector/mode/hm/hs 等参数）。
+  const rankWinValues = RANK_WINDOWS.map((w) => w.value);
+  const rw = pickRange(params.get("rw"), rankWinValues, "6M");
+  const win = RANK_WINDOWS.find((w) => w.value === rw) ?? RANK_WINDOWS[0];
+  const setRw = (v: string) => {
+    const next = new URLSearchParams(params);
+    next.set("rw", v);
+    setParams(next, { replace: true });
+  };
+  useEffect(() => {
+    const raw = params.get("rw");
+    if (raw != null && raw !== rw) {
+      const next = new URLSearchParams(params);
+      next.set("rw", rw);
+      setParams(next, { replace: true });
+    }
+  }, [params, rw, setParams]);
 
   const { data: meta, isError: metaError, isPending: metaPending } = useQuery({ queryKey: ["meta"], queryFn: api.meta });
   const d = meta?.last_trade_date;
@@ -164,6 +195,47 @@ export default function Sectors() {
   const selStocks = (stocks ?? []).filter((s) => s.sw_l1 === selected).sort((a, b) => b.ret - a.ret);
   const top = selStocks.slice(0, 6);
   const bottom = selStocks.slice(-6).reverse();
+
+  // 卡片 05：排名迁移窗口（自然日截断；日频，不再每 5 个交易日采样）。
+  // 契约：lastRankDate = 全量 ranks 按 trade_date 升序的最后一天；winRows 只保留窗口内行。
+  const lastRankDate = useMemo(() => {
+    const list = [...(ranks ?? [])].sort((a, b) => a.trade_date.localeCompare(b.trade_date));
+    return list.length ? list[list.length - 1].trade_date : "";
+  }, [ranks]);
+  const rankWinRows = useMemo(
+    () => filterNaturalDays(ranks ?? [], lastRankDate, win.days),
+    [ranks, lastRankDate, win.days],
+  );
+  // 信息框 + 下拉：全部从 winRows 计算（最新一天 = 窗口最后交易日）。
+  const rankInfo = useMemo(() => {
+    const byDate = new Map<string, Map<string, SectorRank>>();
+    rankWinRows.forEach((row) => {
+      if (!byDate.has(row.trade_date)) byDate.set(row.trade_date, new Map());
+      byDate.get(row.trade_date)!.set(row.sw_l1, row);
+    });
+    const dates = [...byDate.keys()].sort();
+    const latestDate = dates[dates.length - 1] ?? "";
+    const firstDate = dates[0] ?? "";
+    const latest = selected ? byDate.get(latestDate)?.get(selected) : undefined;
+    const first = selected ? byDate.get(firstDate)?.get(selected) : undefined;
+    const latestRank = latest?.rank20 ?? null;
+    const startRank = first?.rank20 ?? null;
+    const ret20 =
+      latest && typeof latest.ret20 === "number" && Number.isFinite(latest.ret20) ? latest.ret20 : null;
+    // 31 个行业按最新排名升序；ranks 为空时返回空数组（select 只留占位，不崩溃）。
+    const sectors = latestDate
+      ? [...(byDate.get(latestDate)?.values() ?? [])]
+          .sort((a, b) => a.rank20 - b.rank20 || a.sw_l1.localeCompare(b.sw_l1, "zh"))
+          .map((row) => ({ name: row.sw_l1, rank20: row.rank20 }))
+      : [];
+    return {
+      latestRank,
+      ret20,
+      // 正 = 排名上升（数字变小）。
+      delta: latestRank != null && startRank != null ? startRank - latestRank : null,
+      sectors,
+    };
+  }, [rankWinRows, selected]);
 
   if (!rows.length) return <DataState error={metaError || sectorError} loading={metaPending || (!!d && sectorPending && !sectorError)} />;
 
@@ -510,31 +582,66 @@ export default function Sectors() {
         <div className="col-span-12 xl:col-span-7">
           <Card
             index="05"
-            title={zh ? "排名迁移 · 20 日收益" : "Rank migration"}
-            subtitle={zh ? "20 日收益排名 · 26 周 · 每周采样 · 越靠上越强" : "20-day return rank · 26 weeks · weekly sample · higher is stronger"}
-            right={<span className="pill">26W</span>}
-            prov={zh ? "选取平均排名前3、区间波动最大2，并纳入当前选中行业；排名1=最强" : "Top 3 by average rank, top 2 movers, with the selected sector included; rank 1 = strongest"}
+            title={zh ? "行业排名迁移" : "Rank trail"}
+            subtitle={`${windowLabel(win, lang)} · ${zh ? "20 个交易日收益排名（约 1 个自然月）" : "rank20 (20 sessions ≈ 1 month)"} · ${zh ? "越靠上越强" : "higher is stronger"}`}
+            right={
+              <Segmented
+                className="[&_button]:px-1.5 [&_button]:py-[4px] [&_button]:text-[11px]"
+                options={RANK_WINDOWS.map((w) => ({ value: w.value, label: zh ? w.zh : w.en }))}
+                value={rw}
+                onChange={setRw}
+              />
+            }
+            prov={zh ? "只显示当前选中行业；排名 1 = 最强；20 个交易日 ≈ 1 个自然月" : "Only the selected sector; rank 1 = strongest; 20 sessions ≈ 1 natural month"}
             padded={false}
             bodyClass="pt-0"
             footer={
               <div className="provline">
-                <span>SOURCE <b>sw_daily · rank20</b></span>
-                <span>{zh ? "每周采样" : "weekly"}</span>
+                <span>SOURCE <b>sw_daily · rank20</b>{zh ? "（20 个交易日）" : " (20 sessions)"}</span>
                 <a className="r hover:underline" href="#/stocks">{zh ? "查看全部个股 →" : "View all stocks →"}</a>
               </div>
             }
           >
+            <div className="flex flex-wrap items-center gap-2 px-3 pb-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-[5px]">
+                <span className="micro">{zh ? "当前行业" : "Sector"}</span>
+                <span className="pill" data-testid="rank-current-sector">{selected ?? "—"}</span>
+                <span className="flex items-baseline gap-1">
+                  <span className="micro">{zh ? "最新排名" : "Latest rank"}</span>
+                  <b className="mono text-[11.5px] text-[var(--copper)]" data-testid="rank-current-rank">{rankInfo.latestRank == null ? "—" : `#${rankInfo.latestRank}`}</b>
+                </span>
+                <span className="flex items-baseline gap-1">
+                  <span className="micro">{zh ? "20 日收益" : "20D return"}</span>
+                  <b className={`mono text-[11.5px] ${trendClass(rankInfo.ret20)}`} data-testid="rank-current-ret20">{fmtRet20(rankInfo.ret20)}</b>
+                </span>
+                <span className="flex items-baseline gap-1">
+                  <span className="micro">{zh ? "较窗口起点" : "vs window start"}</span>
+                  <b className={`mono text-[11.5px] ${trendClass(rankInfo.delta)}`} data-testid="rank-current-delta">{fmtRankDelta(rankInfo.delta, zh)}</b>
+                </span>
+              </div>
+              <label className="flex items-center gap-1.5">
+                <span className="micro">{zh ? "行业" : "Sector"}</span>
+                <select
+                  aria-label={zh ? "选择行业" : "Select sector"}
+                  value={selected ?? ""}
+                  onChange={(e) => setSel(e.target.value)}
+                  className="mono rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-[5px] text-[12px] text-[var(--text)]"
+                >
+                  {rankInfo.sectors.length && rankInfo.sectors.some((s) => s.name === selected) ? null : (
+                    <option value={selected ?? ""}>{selected ?? "—"}</option>
+                  )}
+                  {rankInfo.sectors.map((s) => (
+                    <option key={s.name} value={s.name}>{`#${s.rank20} ${s.name}`}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <div className="h-[390px] px-2 pb-2">
               {(ranks?.length ?? 0) > 0 ? (
                 <EChart
-                  option={rotationBump(p, ranks!, lang, selected)}
-                  onEvents={{
-                    click: (params: unknown) => {
-                      const name = (params as { seriesName?: string })?.seriesName;
-                      if (name) setSel(name);
-                    },
-                  }}
-                  ariaLabel={zh ? "行业排名迁移" : "Sector rank migration"}
+                  option={rankTrail(p, rankWinRows, lang, selected)}
+                  testId="rank-trail"
+                  ariaLabel={zh ? "行业排名迁移" : "Sector rank trail"}
                 />
               ) : (
                 <DataState />

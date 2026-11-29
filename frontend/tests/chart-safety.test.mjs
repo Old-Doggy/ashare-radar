@@ -86,9 +86,50 @@ test("unavailable concentration stays missing rather than becoming zero", () => 
 });
 
 test("selected rank line remains selectable even with an empty rank history", () => {
-  const option = charts.rotationBump(p, [], "en", "Synthetic");
+  const option = charts.rankTrail(p, [], "en", "Synthetic");
   assert.equal(option.series.length, 1);
   assert.equal(option.series[0].name, "Synthetic");
+});
+
+test("rank trail draws one daily line for the selected sector only", () => {
+  const rows = [
+    { trade_date: "2026-11-10", sw_l1: "Synthetic", rank20: 3, ret20: 0.02 },
+    { trade_date: "2026-11-11", sw_l1: "Synthetic", rank20: 5, ret20: -0.01 },
+    { trade_date: "2026-11-10", sw_l1: "Other", rank20: 1, ret20: 0.04 },
+    { trade_date: "2026-11-11", sw_l1: "Other", rank20: 2, ret20: 0.03 },
+  ];
+  const option = charts.rankTrail(p, rows, "en", "Synthetic");
+  assert.equal(option.series.length, 1);
+  assert.equal(option.series[0].name, "Synthetic");
+  assert.deepEqual(option.series[0].data, [3, 5]);
+  assert.equal(option.xAxis.data.length, 2);
+  assert.equal(option.yAxis.inverse, true);
+  assert.equal(option.yAxis.min, 1);
+  assert.equal(option.yAxis.max, 5);
+  assert.ok(!option.legend || option.legend.show === false);
+});
+
+test("limit-up and limit-down bars are stacked on the same category centre", () => {
+  const market = { ...row, n_adv: 3, n_dec: 2, iqr: 0.01, ew_cw_gap: null };
+  const option = charts.limitBarsChart(
+    p,
+    [
+      { ...market, trade_date: "2026-11-10", limit_up_n: 10, limit_down_n: 4, breadth: 0.6 },
+      { ...market, trade_date: "2026-11-11", limit_up_n: null, limit_down_n: null, breadth: null },
+    ],
+    "en",
+    false,
+  );
+  assert.equal(option.series.length, 3);
+  // 两个 bar 都设 barGap=-100% 才会重叠到同一类目中心；只设一个仍会错位。
+  assert.equal(option.series[0].barGap, "-100%");
+  assert.equal(option.series[1].barGap, "-100%");
+  assert.equal(option.series[0].barWidth, "58%");
+  assert.equal(option.series[1].barWidth, "58%");
+  assert.equal(option.series[1].data[0], -4);
+  // 缺失的涨跌停家数保持 null，不画成 0
+  assert.equal(option.series[0].data[1], null);
+  assert.equal(option.series[1].data[1], null);
 });
 
 test("seal quality reference median averages two middle observations", () => {
@@ -218,7 +259,7 @@ test("corrected chart options render through ECharts without errors", () => {
     charts.distributionChart(p, [{ b: 0, n: 2 }, { b: 43, n: 2 }], { med: null, n: 6 }, "en"),
     charts.concentrationChart(p, [market, { ...market, top10_share: null }], "en"),
     charts.regimeScatter(p, [market], null, "en"),
-    charts.rotationBump(p, [], "en", "Synthetic"),
+    charts.rankTrail(p, [], "en", "Synthetic"),
     charts.monthlyPathChart(p, ["Jan", "Feb"], [{ name: "Synthetic", values: [0.1, null] }], "en"),
     charts.limitQualityChart(p, [{ trade_date: market.trade_date, fd_ratio: null }], "en"),
   ];

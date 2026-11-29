@@ -11,7 +11,7 @@ import EChart from "../components/EChart";
 import { Card } from "../components/Card";
 import { PageHead } from "../components/PageHead";
 import { Kpi } from "../components/Kpi";
-import { limitQualityChart } from "../lib/charts4";
+import { limitBarsChart, limitQualityChart } from "../lib/charts4";
 
 export default function Sentiment() {
   const { i18n } = useTranslation();
@@ -26,80 +26,6 @@ export default function Sentiment() {
   const rows = useMemo(() => all.slice(-120), [all]);
   const last = rows[rows.length - 1];
   const x = rows.map((r) => shortDate(r.trade_date));
-
-  const limitOption = useMemo(() => {
-    if (!rows.length) return {} as never;
-    return {
-      ...baseChart(p),
-      grid: [
-        { left: 8, right: 10, top: 26, height: "46%", containLabel: true },
-        { left: 8, right: 10, top: "76%", bottom: 18, containLabel: true },
-      ],
-      axisPointer: { link: [{ xAxisIndex: [0, 1] }] },
-      graphic: [
-        { type: "text", left: 8, top: 2, style: { text: zh ? "涨停 / 跌停（家数）" : "Limit-ups / downs (count)", fill: p.muted, fontSize: 11, fontFamily: "JetBrains Mono Variable, monospace" } },
-        { type: "text", left: 8, top: "64%", style: { text: zh ? "上涨占比" : "Breadth", fill: p.muted, fontSize: 11, fontFamily: "JetBrains Mono Variable, monospace" } },
-        { type: "line", left: 8, right: 10, top: "62%", style: { stroke: p.border, lineWidth: 1 } },
-      ],
-      tooltip: {
-        ...baseChart(p).tooltip,
-        trigger: "axis",
-        // W9-10：跌停系列画成负值（便于上下分列），但 tooltip 必须显示绝对值，不能出现「跌停 -4」。
-        formatter: (params: unknown) => {
-          const first = (params as { dataIndex: number }[])?.[0];
-          const r = first ? rows[first.dataIndex] : undefined;
-          if (!r) return "";
-          const row = (label: string, value: string) =>
-            `<div style="display:flex;justify-content:space-between;gap:18px"><span>${label}</span><b>${value}</b></div>`;
-          return `<div style="font-family:monospace;font-size:12px;color:${p.muted};margin-bottom:5px">${escapeHtml(r.trade_date)}</div>${
-            row(zh ? "涨停" : "Limit-up", `${r.limit_up_n == null ? "—" : num(r.limit_up_n)} ${zh ? "家" : ""}`) +
-            row(zh ? "跌停" : "Limit-down", `${r.limit_down_n == null ? "—" : num(Math.abs(r.limit_down_n))} ${zh ? "家" : ""}`) +
-            row(zh ? "上涨占比" : "Breadth", ratio(r.breadth, 0))
-          }`;
-        },
-      },
-      xAxis: [
-        { type: "category", data: x, gridIndex: 0, ...axisStyle(p), axisLabel: { ...axisStyle(p).axisLabel, interval: Math.max(0, Math.floor(x.length / 6)), fontSize: 11 }, splitLine: { show: false } },
-        { type: "category", data: x, gridIndex: 1, ...axisStyle(p), name: zh ? "交易日期" : "Date", nameLocation: "middle", nameGap: 20, nameTextStyle: { color: p.muted, fontSize: 11 }, splitLine: { show: false }, axisLabel: { ...axisStyle(p).axisLabel, interval: Math.max(0, Math.floor(x.length / 6)), fontSize: 11 } },
-      ],
-      yAxis: [
-        { type: "value", gridIndex: 0, ...axisStyle(p), splitNumber: 3 },
-        { type: "value", gridIndex: 1, min: 0, max: 100, ...axisStyle(p), axisLabel: { ...axisStyle(p).axisLabel, formatter: "{value}%" }, splitNumber: 1 },
-      ],
-      series: [
-        {
-          name: zh ? "涨停" : "Limit-up",
-          type: "bar",
-          data: rows.map((r) => r.limit_up_n),
-          itemStyle: { color: p.up, opacity: 0.8, borderRadius: [2, 2, 0, 0] },
-          barWidth: "52%",
-        },
-        {
-          name: zh ? "跌停" : "Limit-down",
-          type: "bar",
-          data: rows.map((r) => r.limit_down_n == null ? null : -r.limit_down_n),
-          itemStyle: { color: p.down, opacity: 0.8, borderRadius: [0, 0, 2, 2] },
-          barWidth: "52%",
-        },
-        {
-          name: zh ? "上涨占比" : "Breadth",
-          type: "line",
-          xAxisIndex: 1,
-          yAxisIndex: 1,
-          data: rows.map((r) => r.breadth == null ? null : +(r.breadth * 100).toFixed(1)),
-          showSymbol: false,
-          smooth: 0.25,
-          lineStyle: { color: p.accent, width: 1.4 },
-          areaStyle: {
-            color: {
-              type: "linear", x: 0, y: 0, x2: 0, y2: 1,
-              colorStops: [{ offset: 0, color: `${p.accent}30` }, { offset: 1, color: `${p.accent}00` }],
-            },
-          },
-        },
-      ],
-    } as never;
-  }, [rows, p, lang, x, zh]);
 
   const streakOption = useMemo(() => {
     if (!rows.length) return {} as never;
@@ -250,7 +176,7 @@ export default function Sentiment() {
   return (
     <div className="flex flex-col gap-3.5">
       <PageHead
-        kicker={`${zh ? "极端交易" : "Extremes"} / ${last.trade_date} · 120D`}
+        kicker={`${zh ? "极端交易" : "Extremes"} / ${last.trade_date} · ${zh ? "近半年 · 120 个交易日" : "6M · 120 sessions"}`}
         title={zh ? "涨停、连板与新高新低" : "Limit-ups, streaks and new highs"}
         dek={
           zh
@@ -259,7 +185,7 @@ export default function Sentiment() {
         }
         chips={
           <>
-            <span className="pill">{zh ? "近 120 个交易日" : "Last 120 sessions"}</span>
+            <span className="pill">{zh ? "近半年 · 120 个交易日" : "Last 6 months · 120 sessions"}</span>
             <span className="pill">{zh ? "涨停判定：收盘价 ≥ 涨停价 × 0.999" : "Limit-up: close ≥ limit × 0.999"}</span>
             <span className="pill">{zh ? "MA250 上方 " + ratio(last.ma250_breadth, 0) : "Above MA250 " + ratio(last.ma250_breadth, 0)}</span>
             {partialDay && <span className="pill chip-up">{zh ? "当日数据质量 partial" : "Data quality: partial"}</span>}
@@ -334,7 +260,7 @@ export default function Sentiment() {
         }
       >
         <div className="h-[340px] px-1 pb-1 md:h-[380px] md:px-2">
-          <EChart option={limitOption} ariaLabel={zh ? "涨停跌停与广度：上图为涨停/跌停家数，下图为上涨占比" : "Limit-ups/downs and breadth: top panel counts, bottom panel breadth"} />
+          <EChart option={limitBarsChart(p, rows, lang, zh)} testId="limit-bars" ariaLabel={zh ? "涨停跌停与广度：上图为涨停/跌停家数，下图为上涨占比" : "Limit-ups/downs and breadth: top panel counts, bottom panel breadth"} />
         </div>
       </Card>
 

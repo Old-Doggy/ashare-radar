@@ -52,8 +52,8 @@ const zh = {
     searchHint: "搜索股票、行业或页面",
   },
   kpi: {
-    sparkLabel: "近20日",
-    sparkHint: "近 20 个交易日走势",
+    sparkLabel: "近1个月",
+    sparkHint: "近 1 个月（20 个交易日）走势",
   },
   state: {
     broad_up: "普涨",
@@ -223,8 +223,8 @@ const en = {
     searchHint: "Search stocks, sectors, metrics",
   },
   kpi: {
-    sparkLabel: "20D",
-    sparkHint: "Last 20 sessions trend",
+    sparkLabel: "1M",
+    sparkHint: "Last month (20 sessions) trend",
   },
   state: {
     broad_up: "Broad rally",

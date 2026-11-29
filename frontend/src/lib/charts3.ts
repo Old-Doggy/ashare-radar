@@ -6,66 +6,52 @@ import { cumulativeReturns, escapeHtml } from "./html";
 
 const L = (lang: string, zh: string, en: string) => (lang === "en" ? en : zh);
 
-/** 行业排名迁移（bump chart）：20 日收益排名，按周采样。 */
-export function rotationBump(
+/** 行业排名迁移（单线）：20 日收益排名，日频（不再按周采样），只画当前选中行业。 */
+export function rankTrail(
   p: Palette,
-  ranks: SectorRank[],
+  rows: SectorRank[],
   lang: string,
-  selected?: string | null,
-  topN = 6,
+  selected: string | null,
 ): EChartsOption {
-  const datesAll = [...new Set(ranks.map((r) => r.trade_date))].sort();
-  const recent = datesAll.slice(-130);
-  const dates = recent.filter((_, i) => i % 5 === 0 || i === recent.length - 1);
-  const bySector = new Map<string, Map<string, number>>();
-  ranks.forEach((r) => {
-    if (!bySector.has(r.sw_l1)) bySector.set(r.sw_l1, new Map());
-    bySector.get(r.sw_l1)!.set(r.trade_date, r.rank20);
+  // 窗口内唯一交易日，升序（日频；调用方已按自然日窗口截取，这里不再采样）。
+  const dates = [...new Set(rows.map((r) => r.trade_date))].sort();
+  // 只保留选中行业的观测；按日期回查 rank20 / ret20（tooltip 用）。
+  const selectedRows = selected ? rows.filter((r) => r.sw_l1 === selected) : [];
+  const byDate = new Map<string, SectorRank>();
+  selectedRows.forEach((r) => byDate.set(r.trade_date, r));
+  const points = dates.map((date) => {
+    const row = byDate.get(date);
+    const rank = row && Number.isFinite(row.rank20) ? row.rank20 : null;
+    const ret20 = row && typeof row.ret20 === "number" && Number.isFinite(row.ret20) ? row.ret20 : null;
+    return { date, rank, ret20 };
   });
-  const stats = [...bySector.entries()].map(([name, m]) => {
-    const vals = dates.map((d) => m.get(d)).filter((v): v is number => v != null);
-    const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 99;
-    const range = vals.length ? Math.max(...vals) - Math.min(...vals) : 0;
-    return { name, avg, range };
-  });
-  const stable = [...stats].sort((a, b) => a.avg - b.avg).slice(0, 3).map((s) => s.name);
-  const movers = [...stats].sort((a, b) => b.range - a.range).slice(0, 2).map((s) => s.name);
-  const picked = [...new Set([...stable, ...movers])].slice(0, topN);
-  if (selected && !picked.includes(selected)) {
-    if (picked.length) picked[picked.length - 1] = selected;
-    else picked.push(selected);
-  }
+  const ranks = points.map((pt) => pt.rank).filter((v): v is number => v != null);
+  const latestRank = ranks.length ? ranks[ranks.length - 1] : null;
+  const maxRank = Math.max(1, ...ranks, latestRank ?? 1);
+  // 空数据也要有以选中行业命名的 1 条空线（旧测试/SSR 语义）。
+  const seriesName = selected || L(lang, "选中行业", "Selected sector");
+  const showSymbol = dates.length <= 80;
+  const fmtRank = (v: number | null) => (v == null ? "—" : `#${v}`);
+  const fmtRet20 = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(1)}%`);
+  const tipRow = (label: string, value: string) =>
+    `<div style="display:flex;justify-content:space-between;gap:16px"><span>${label}</span><b>${value}</b></div>`;
 
   return {
     ...baseChart(p),
-    grid: { left: 8, right: 58, top: 14, bottom: 52, containLabel: true },
-    legend: {
-      show: true,
-      bottom: 0,
-      left: 8,
-      right: 8,
-      icon: "circle",
-      itemWidth: 6,
-      itemHeight: 6,
-      itemGap: 10,
-      textStyle: { color: p.muted, fontSize: 11 },
-      data: picked,
-    },
+    grid: { left: 8, right: 64, top: 14, bottom: 24, containLabel: true },
     tooltip: {
       ...baseChart(p).tooltip,
       trigger: "axis",
       formatter: (params: unknown) => {
-        const arr = params as { dataIndex: number; seriesName: string; value: number | null }[];
-        const date = dates[arr[0]?.dataIndex ?? 0] ?? "";
-        const rows = [...arr]
-          .filter((a) => a.value != null)
-          .sort((a, b) => Number(a.value) - Number(b.value))
-          .map(
-            (a) =>
-              `<div style="display:flex;justify-content:space-between;gap:14px"><span>${escapeHtml(a.seriesName)}</span><b>#${a.value}</b></div>`,
-          )
-          .join("");
-        return `<div style="font-family:monospace;font-size:12px;color:${p.muted};margin-bottom:4px">${escapeHtml(shortDate(date))}</div>${rows}`;
+        // 单系列也按 ECharts 的 axis 触发语义拿到数组；dataIndex 回查该日期的 rank/ret20。
+        const arr = (Array.isArray(params) ? params : [params]) as { dataIndex?: number }[];
+        const pt = points[arr[0]?.dataIndex ?? 0];
+        if (!pt) return "";
+        return `<div style="min-width:150px">
+          <div style="font-family:monospace;font-size:12px;color:${p.muted};margin-bottom:4px">${escapeHtml(pt.date)}</div>
+          ${tipRow(L(lang, "排名", "Rank"), fmtRank(pt.rank))}
+          ${tipRow(L(lang, "20 日收益", "20-day return"), fmtRet20(pt.ret20))}
+        </div>`;
       },
     },
     xAxis: {
@@ -85,65 +71,36 @@ export function rotationBump(
       type: "value",
       inverse: true,
       min: 1,
-      max: Math.max(1, bySector.size),
-      interval: 5,
+      max: maxRank,
+      // 排名是整数；max<=5 时 round(max/5)=0，兜底 1，避免 interval 0。
+      interval: Math.max(1, Math.round(maxRank / 5)),
       ...axisStyle(p),
       axisLabel: { ...axisStyle(p).axisLabel, fontSize: 11, formatter: "#{value}" },
-      splitLine: { lineStyle: { color: p.grid } },
+      splitLine: { show: true, lineStyle: { color: p.grid } },
     },
-    series: picked.map((name, i) => {
-      const isSel = name === selected;
-      const hasSelection = !!selected;
-      const color = isSel ? p.copper : seriesColors(p)[i % seriesColors(p).length];
-      return {
-        name,
+    series: [
+      {
+        name: seriesName,
         type: "line" as const,
-        data: dates.map((d) => bySector.get(name)?.get(d) ?? null),
-        showSymbol: true,
+        data: points.map((pt) => pt.rank),
+        showSymbol,
         symbol: "circle",
-        symbolSize: isSel ? 4.5 : hasSelection ? 3.4 : 3,
-        smooth: 0.12,
+        symbolSize: 3.4,
+        smooth: 0.15,
         connectNulls: false,
-        lineStyle: {
-          width: isSel ? 2.8 : hasSelection ? 1.8 : 1.7,
-          color,
-          opacity: isSel ? 1 : hasSelection ? 0.42 : 0.82,
-        },
-        itemStyle: { color, opacity: isSel ? 1 : hasSelection ? 0.46 : 1 },
-        triggerEvent: true,
+        lineStyle: { color: p.copper, width: 2.2 },
+        itemStyle: { color: p.copper },
         endLabel: {
-          show: isSel,
-          formatter: name,
-          color,
+          show: true,
+          formatter: seriesName,
+          color: p.copper,
           fontSize: 11,
           fontWeight: 600,
           distance: 6,
         },
-        emphasis: {
-          focus: "series",
-          lineStyle: { width: 2.8, opacity: 1 },
-          itemStyle: { opacity: 1, borderColor: p.text, borderWidth: 1 },
-          label: { show: true },
-        },
-        blur: {
-          lineStyle: { opacity: 0.06 },
-          itemStyle: { opacity: 0.06 },
-          label: { show: false },
-        },
-        label: {
-          show: false,
-          position: "top",
-          distance: 3,
-          color,
-          fontSize: 9.5,
-          formatter: (q: any) => {
-            const i = Number(q.dataIndex);
-            return i % 4 === 0 || i === dates.length - 1 ? `#${q.value}` : "";
-          },
-        },
-        z: isSel ? 5 : 2,
-      };
-    }),
+        emphasis: { focus: "series", lineStyle: { width: 2.6 } },
+      },
+    ],
   };
 }
 

@@ -92,8 +92,13 @@ test("Sentiment high/low chart no longer clips data before drawing", async () =>
   // W9-12：连板 y 轴自适应
   assert.doesNotMatch(source, /gridIndex: 1, min: 0, max: 10\b/);
   assert.match(source, /streakMax/);
-  // W9-10/W9-11：tooltip 绝对值与官方名单口径标注
-  assert.match(source, /Math\.abs\(r\.limit_down_n\)/);
+  // W9-10/W9-11：tooltip 绝对值与官方名单口径标注。
+  // 2026-11-29：涨停/跌停图的 option 抽到 charts4.ts::limitBarsChart（barGap=-100% 同竖线），
+  // 绝对值 tooltip 随逻辑迁移；页面必须调用该函数并挂 testId，charts4 内仍要有绝对值断言。
+  assert.match(source, /limitBarsChart\(/);
+  assert.match(source, /testId="limit-bars"/);
+  const limitBarsSource = await readSource("../src/lib/charts4.ts");
+  assert.match(limitBarsSource, /Math\.abs\(r\.limit_down_n\)/);
   assert.match(source, /官方名单口径/);
 });
 

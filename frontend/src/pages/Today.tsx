@@ -224,8 +224,8 @@ export default function Today() {
             title={t("market.returnBreadth")}
             subtitle={
               zh
-                ? "柱 = 全市场等权收益 · 线 = 沪深300 · 下 = 上涨股票占比 · 近 120 个交易日"
-                : "Bars = equal-weight return · Line = CSI 300 · Lower = breadth · 120 sessions"
+                ? "柱 = 全市场等权收益 · 线 = 沪深300 · 下 = 上涨股票占比 · 近半年（120 个交易日）"
+                : "Bars = equal-weight return · Line = CSI 300 · Lower = breadth · last 6 months (120 sessions)"
             }
             right={
               <div className="flex items-center gap-3 text-[10.5px] text-[var(--faint)]">
@@ -248,7 +248,7 @@ export default function Today() {
             }
           >
             <div className="h-[300px] px-1 pb-1 md:h-[356px] md:px-2">
-              <EChart option={returnBreadth(p, last120, lang)} ariaLabel={zh ? "近 120 日等权收益、沪深300 与上涨占比" : "120-day returns and breadth"} />
+              <EChart option={returnBreadth(p, last120, lang)} ariaLabel={zh ? "近半年（120 个交易日）等权收益、沪深300 与上涨占比" : "Last 6 months (120 sessions) of equal-weight returns and breadth"} />
             </div>
           </Card>
         </div>

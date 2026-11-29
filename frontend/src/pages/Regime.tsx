@@ -14,14 +14,15 @@ import { Card, MicroLabel } from "../components/Card";
 import { PageHead } from "../components/PageHead";
 import { Segmented } from "../components/Segmented";
 import { pickRange } from "../lib/viewMetrics";
+import { REGIME_WINDOWS, filterNaturalDays, windowLabel } from "../lib/ranges";
 
-const RANGES = [
-  { value: "1Y", label: "1Y", n: 250 },
-  { value: "3Y", label: "3Y", n: 750 },
-  { value: "ALL", label: "ALL", n: 99999 },
-] as const;
-type RangeKey = (typeof RANGES)[number]["value"];
-const RANGE_KEYS = RANGES.map((r) => r.value) as RangeKey[];
+/**
+ * 图1 区间：自然日语义（30/90/180/365/730），按「最后交易日 − N 个自然日」截取（§3.1/§3.2）；
+ * 指标内部（30 个交易日轨迹等）仍按交易日定义，文案见「30 个交易日」。
+ */
+type RangeKey = "1M" | "3M" | "6M" | "1Y" | "2Y";
+const RANGE_KEYS = REGIME_WINDOWS.map((w) => w.value) as RangeKey[];
+const DEFAULT_RANGE: RangeKey = "1Y";
 
 const KEYS: RegimeKey[] = ["broad_up", "concentrated_up", "mixed", "broad_down", "unknown"];
 
@@ -39,8 +40,8 @@ export default function Regime() {
   const p = paletteFor(theme, colorblind);
   const [params, setParams] = useSearchParams();
   const rawRange = params.get("range");
-  // 非法 range 回退默认区间并修正 URL（W7-11）
-  const range = pickRange<RangeKey>(rawRange, RANGE_KEYS, "3Y");
+  // 非法 range 回退默认区间并修正 URL（W7-11）；旧的 ?range=3Y / ALL 同样回退到 1Y
+  const range = pickRange<RangeKey>(rawRange, RANGE_KEYS, DEFAULT_RANGE);
   useEffect(() => {
     if (rawRange != null && rawRange !== range) {
       const next = new URLSearchParams(params);
@@ -57,7 +58,9 @@ export default function Regime() {
 
   const { data, isError, isPending } = useQuery({ queryKey: ["market-all"], queryFn: () => api.marketSeries() });
   const all = data ?? [];
-  const rows = useMemo(() => all.slice(-(RANGES.find((r) => r.value === range)?.n ?? 750)), [all, range]);
+  const opt = REGIME_WINDOWS.find((w) => w.value === range) ?? REGIME_WINDOWS[3];
+  // 自然日窗口：保留 trade_date >= 最后交易日 − N 个自然日的行；窗口内不足 2 个点时回退最后 2 行
+  const rows = useMemo(() => filterNaturalDays(all, all[all.length - 1]?.trade_date ?? "", opt.days), [all, range]);
 
   const selected = sel ?? rows[rows.length - 1]?.trade_date ?? null;
   const selRow = rows.find((r) => r.trade_date === selected);
@@ -142,33 +145,42 @@ export default function Regime() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        kicker={`${zh ? "市场状态" : "Market state"} / ${rows[0].trade_date} → ${rows[rows.length - 1].trade_date} · ${total}D`}
+        kicker={`${zh ? "市场状态" : "Market state"} / ${rows[0].trade_date} → ${rows[rows.length - 1].trade_date} · ${windowLabel(opt, lang)}`}
         title={zh ? "收益 × 广度：状态云" : "Return × breadth: state cloud"}
         dek={
           zh
-            ? "颜色随等权收益连续渐变：跌 → 沙 → 涨；横轴 0%、纵轴 50% 分四象限，点大小 = 成交额，虚线 = 最近 30 日"
+            ? "颜色随等权收益连续渐变：跌 → 沙 → 涨；横轴 0%、纵轴 50% 分四象限，点大小 = 成交额，虚线 = 最近 30 个交易日"
             : "continuous down → sand → up by EW return; split at 0% / 50%, size = turnover, dashed = last 30 sessions"
         }
         chips={
           <>
             <span className="pill">{zh ? "颜色 = 等权收益" : "Colour = EW return"}</span>
             <span className="pill">{zh ? "大小 = 成交额" : "Size = turnover"}</span>
-            <span className="pill">{zh ? "虚线 = 最近 30 日" : "Trail = last 30 sessions"}</span>
+            <span className="pill">{zh ? "虚线 = 最近 30 个交易日" : "Trail = last 30 sessions"}</span>
           </>
         }
-        right={<Segmented options={RANGES.map((r) => ({ value: r.value, label: r.label }))} value={range} onChange={setRange} />}
+        right={
+          // 窄屏（390px）放得下 5 个区间；万一溢出也只横向滚动按钮条，不撑破页面
+          <div className="max-w-full overflow-x-auto">
+            <Segmented
+              options={REGIME_WINDOWS.map((w) => ({ value: w.value as RangeKey, label: windowLabel(w, lang) }))}
+              value={range}
+              onChange={setRange}
+            />
+          </div>
+        }
       />
 
       <div className="grid grid-cols-12 gap-4">
         <div className="col-span-12 flex flex-col gap-4 xl:col-span-9">
           <Card
             index="01"
-            prov={zh ? "散点 = 交易日；颜色 = 等权收益连续渐变，大小 = 成交额，虚线 = 最近 30 日轨迹" : "Each dot = a session; colour = EW return, size = turnover, dashed = 30D trail"}
+            prov={zh ? "散点 = 交易日；颜色 = 等权收益连续渐变，大小 = 成交额，虚线 = 最近 30 个交易日轨迹" : "Each dot = a session; colour = EW return, size = turnover, dashed = 30-session trail"}
             title={t("regime.scatter")}
             subtitle={
               lang === "en"
                 ? "Each dot is a trading day · size = turnover · dashed line = last 30 sessions"
-                : "每个点是一个交易日 · 大小 = 成交额 · 虚线 = 最近 30 日轨迹"
+                : "每个点是一个交易日 · 大小 = 成交额 · 虚线 = 最近 30 个交易日轨迹"
             }
             right={
               <div className="flex items-center gap-2.5">
@@ -192,7 +204,8 @@ export default function Regime() {
             <div className="h-[500px] px-1 pb-1 md:h-[520px]">
               <EChart
                 option={regimeScatter(p, rows, selected, lang)}
-                ariaLabel={zh ? "收益与广度的状态散点图，含四象限与近 30 日轨迹" : "Return vs breadth regime scatter with quadrants and the last 30-session trail"}
+                testId="regime-scatter"
+                ariaLabel={zh ? "收益与广度的状态散点图，含四象限与近 30 个交易日轨迹" : "Return vs breadth regime scatter with quadrants and the last 30-session trail"}
                 onEvents={{
                   click: (params: unknown) => {
                     const d = (params as { data?: { trade_date?: string } })?.data?.trade_date;

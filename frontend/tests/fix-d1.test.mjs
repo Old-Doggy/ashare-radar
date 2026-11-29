@@ -419,9 +419,9 @@ test("W6-12 Sparkline 过滤非有限值并在缺失处断线，英文 aria 文�
   assert.equal(sparkline.sparklineGeometry([null, null, null], 84, 26).hasData, false);
   // 整段有效时有面积填充
   assert.ok(sparkline.sparklineGeometry([1, 2, 3], 84, 26).area);
-  // lang 文案
-  assert.match(sparkline.sparklineLabel("en"), /last 20 sessions/);
-  assert.match(sparkline.sparklineLabel("zh"), /近 20 个交易日走势/);
+  // lang 文案：窗口按自然日表述，并注明实际 20 个交易日（§3.6 统一）
+  assert.match(sparkline.sparklineLabel("en"), /last month \(20 sessions\)/i);
+  assert.match(sparkline.sparklineLabel("zh"), /近 1 个月（20 个交易日）走势/);
 });
 
 /* ------------------------------------------------------------------ W6-10 */

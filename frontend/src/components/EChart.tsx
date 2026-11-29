@@ -10,6 +10,8 @@ interface Props {
   className?: string;
   onEvents?: Record<string, (params: unknown) => void>;
   ariaLabel?: string;
+  /** 浏览器验收用：渲染到容器的 `data-testid`（可选，不改变任何渲染行为）。 */
+  testId?: string;
   /**
    * 实例就绪回调（可选，默认不用）。给确实需要 dispatchAction 的页面用，
    * 不改变 setOption 的既有行为；返回值会在 dispose 前调用，用于解绑监听。
@@ -22,7 +24,7 @@ export interface EChartHandle {
 }
 
 const EChart = forwardRef<EChartHandle, Props>(function EChart(
-  { option, height = "100%", className, onEvents, ariaLabel, onReady },
+  { option, height = "100%", className, onEvents, ariaLabel, testId, onReady },
   ref,
 ) {
   const { i18n } = useTranslation();
@@ -33,21 +35,25 @@ const EChart = forwardRef<EChartHandle, Props>(function EChart(
 
   useEffect(() => {
     if (!hostRef.current) return;
-    const inst = echarts.init(hostRef.current, undefined, {
+    const host = hostRef.current;
+    const inst = echarts.init(host, undefined, {
       renderer: "canvas",
       devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     });
     instRef.current = inst;
+    // 浏览器验收测试钩子：只挂实例引用，不参与渲染/交互。
+    (host as HTMLElement & { __echarts?: echarts.ECharts }).__echarts = inst;
     const teardown = onReadyRef.current?.(inst);
     const ro = new ResizeObserver(() => {
       if (!inst.isDisposed()) inst.resize({ animation: { duration: prefersReducedMotion() ? 0 : 180 } });
     });
-    ro.observe(hostRef.current);
+    ro.observe(host);
     return () => {
       ro.disconnect();
       if (typeof teardown === "function") teardown();
       if (!inst.isDisposed()) inst.dispose();
       if (instRef.current === inst) instRef.current = null;
+      delete (host as HTMLElement & { __echarts?: echarts.ECharts }).__echarts;
     };
   }, []);
 
@@ -91,6 +97,7 @@ const EChart = forwardRef<EChartHandle, Props>(function EChart(
       style={{ height, width: "100%" }}
       role="img"
       aria-label={ariaLabel || fallbackLabel}
+      data-testid={testId}
     />
   );
 });
