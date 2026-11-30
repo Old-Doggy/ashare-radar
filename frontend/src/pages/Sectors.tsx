@@ -663,8 +663,8 @@ export default function Sectors() {
                   <span className="micro">{zh ? "最新排名" : "Latest rank"}</span>
                   <b className="mono text-[11.5px] text-[var(--copper)]" data-testid="rank-current-rank">{rankInfo.latestRank == null ? "—" : `#${rankInfo.latestRank}`}</b>
                 </span>
-                <span className="flex items-baseline gap-1">
-                  <span className="micro">{zh ? "20 日收益" : "20D return"}</span>
+                <span className="flex items-baseline gap-1" title={zh ? "20 个交易日（rank20）收益，约 1 个自然月" : "20-session (rank20) return, ~1 month"}>
+                  <span className="micro">{zh ? "近 1 个月收益" : "1-month return"}</span>
                   <b className={`mono text-[11.5px] ${trendClass(rankInfo.ret20)}`} data-testid="rank-current-ret20">{fmtRet20(rankInfo.ret20)}</b>
                 </span>
                 <span className="flex items-baseline gap-1">
@@ -714,7 +714,7 @@ export default function Sectors() {
             title={zh ? "轮动强度" : "Rotation pulse"}
             subtitle={zh ? "月度平均排名变化 · 越高轮动越快" : "Monthly mean rank change · higher = faster rotation"}
             right={<span className="pill">3Y</span>}
-            prov={zh ? "每日计算行业 20 日收益排名的平均绝对变化，再按月平均" : "Daily mean absolute rank change, averaged by month"}
+            prov={zh ? "每日计算行业近 1 个月（20 个交易日）收益排名的平均绝对变化，再按月平均" : "Daily mean absolute rank change over the past month (20 sessions), averaged by month"}
             padded={false}
             bodyClass="pt-0"
             footer={
@@ -730,7 +730,7 @@ export default function Sectors() {
                 <div className="grid grid-cols-3 gap-2 px-4 pb-1 pt-3">
                   {[
                     { k: zh ? "最新日" : "Latest", v: rotStats.latest.toFixed(2), tone: "text-[var(--copper)]" },
-                    { k: zh ? "20 日均值" : "20D avg", v: rotStats.avg20.toFixed(2), tone: "text-[var(--text)]" },
+                    { k: zh ? "近 1 个月均值" : "1M avg", v: rotStats.avg20.toFixed(2), tone: "text-[var(--text)]" },
                     { k: zh ? "3Y 分位" : "3Y pct", v: ratio(rotStats.pctile, 0), tone: "text-[var(--text)]" },
                   ].map((s) => (
                     <div key={s.k}>

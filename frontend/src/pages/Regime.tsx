@@ -276,9 +276,15 @@ export default function Regime() {
             <div className="mt-4 border-t border-[var(--border)] pt-3">
               <div className="grid grid-cols-[1fr_42px_50px_54px] text-[11px] uppercase tracking-wider text-[var(--faint)]">
                 <span>{lang === "en" ? "Regime" : "状态"}</span>
-                <span className="text-right">{lang === "en" ? "dur" : "持续"}</span>
-                <span className="text-right">{lang === "en" ? "fwd5" : "后5日"}</span>
-                <span className="text-right">{lang === "en" ? "fwd20" : "后20日"}</span>
+                <span className="text-right" title={lang === "en" ? "average duration in sessions" : "平均持续（交易日）"}>
+                  {lang === "en" ? "dur" : "持续"}
+                </span>
+                <span className="text-right" title={lang === "en" ? "forward return, next 5 sessions (~1 week)" : "后 5 个交易日（约 1 周）收益"}>
+                  {lang === "en" ? "fwd1w" : "后1周"}
+                </span>
+                <span className="text-right" title={lang === "en" ? "forward return, next 20 sessions (~1 month)" : "后 20 个交易日（约 1 个月）收益"}>
+                  {lang === "en" ? "fwd1m" : "后1月"}
+                </span>
               </div>
               {regimeStats.map((s) => (
                 <div key={s.k} className="grid grid-cols-[1fr_42px_50px_54px] items-center py-[3px] text-[11.5px]">
@@ -286,7 +292,9 @@ export default function Regime() {
                     <span className="h-[5px] w-[5px] rounded-full" style={{ background: regimeColor(s.k, p) }} />
                     {regimeLabel(s.k, lang)}
                   </span>
-                  <span className="mono text-right text-[var(--muted)]">{s.avgDur == null ? "—" : `${s.avgDur.toFixed(1)}d`}</span>
+                  <span className="mono text-right text-[var(--muted)]" title={s.avgDur == null ? undefined : (lang === "en" ? `${s.avgDur.toFixed(1)} sessions` : `${s.avgDur.toFixed(1)} 个交易日`)}>
+                    {s.avgDur == null ? "—" : `${s.avgDur.toFixed(1)}d`}
+                  </span>
                   <span className={`mono text-right ${trendClass(s.fwd5)}`}>{s.fwd5 == null ? "—" : pct(s.fwd5)}</span>
                   <span className={`mono text-right ${trendClass(s.fwd20)}`}>{s.fwd20 == null ? "—" : pct(s.fwd20)}</span>
                 </div>

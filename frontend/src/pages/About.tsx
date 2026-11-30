@@ -14,9 +14,9 @@ const METRICS: { k: string; zh: string; en: string; f: string }[] = [
   { k: "csd", zh: "分化度", en: "Dispersion", f: "横截面收益标准差（pp）" },
   { k: "iqr", zh: "IQR", en: "IQR", f: "q75 − q25，抗极值" },
   { k: "limit_up", zh: "涨停", en: "Limit-up", f: "成熟有效样本 close ≥ stk_limit.up_limit × 0.999；缺限价未知。5%/非5% 档由 stk_limit 派生（2026-07-06 起上游档位断裂）" },
-  { k: "new_high", zh: "新高", en: "New high", f: "adj_close ≥ 过去 252 日最高（需满 250 日历史）" },
-  { k: "ma250", zh: "MA250 上方", en: "Above MA250", f: "adj_close > MA250 的股票占比（相等视为未站上）" },
-  { k: "data_quality", zh: "数据质量", en: "Data quality", f: "ok / partial；权重覆盖 <95% 或有效样本 <前20日中位数95% 记为 partial，权重类指标输出未知" },
+  { k: "new_high", zh: "新高", en: "New high", f: "adj_close ≥ 过去 1 年（252 个交易日）最高（需满 250 个交易日历史）" },
+  { k: "ma250", zh: "年线（MA250）上方", en: "Above 1-year MA (MA250)", f: "adj_close > 年线 MA250（250 个交易日）的股票占比（相等视为未站上）" },
+  { k: "data_quality", zh: "数据质量", en: "Data quality", f: "ok / partial；权重覆盖 <95% 或有效样本 <前 20 个交易日中位数 95% 记为 partial，权重类指标输出未知" },
 ];
 
 const METRIC_EN: Record<string, string> = {
@@ -28,8 +28,8 @@ const METRIC_EN: Record<string, string> = {
   csd: "Sample cross-sectional standard deviation; display in pp",
   iqr: "q75 minus q25",
   limit_up: "Eligible close ≥ positive official limit price × 0.999; missing limits stay unknown. The 5%/non-5% band is derived from stk_limit (upstream band break since 2026-07-06)",
-  new_high: "Adjusted close ≥ 252-observation maximum, with at least 250 observations",
-  ma250: "Share above MA250 among stocks with sufficient valid history (equal counts as not above)",
+  new_high: "Adjusted close ≥ 1-year (252-session) maximum, with at least 250 sessions of history",
+  ma250: "Share above the 1-year MA (MA250, 250 sessions) among stocks with sufficient valid history (equal counts as not above)",
   data_quality: "ok / partial; partial when weight coverage <95% or valid sample <95% of the trailing 20-session median — weight-based metrics then stay unknown",
 };
 
@@ -62,7 +62,7 @@ const fmtGate = (g: { id: number; value: unknown }, zh: boolean) => {
     const o = v as { count?: number; n_days?: number; insufficient_history?: boolean };
     if (typeof o.count === "number" && typeof o.n_days === "number") {
       if (o.insufficient_history) {
-        return zh ? `${o.n_days} 天（不足 20 日豁免）` : `${o.n_days} days (<20, exempt)`;
+        return zh ? `${o.n_days} 天（不足 20 个交易日豁免）` : `${o.n_days} days (<20 sessions, exempt)`;
       }
       return zh ? `${o.count} 部分日 / ${o.n_days} 天` : `${o.count} partial / ${o.n_days} days`;
     }

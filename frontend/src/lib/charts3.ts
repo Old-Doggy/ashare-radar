@@ -85,7 +85,7 @@ export function rankTrail(
         return `<div style="min-width:150px">
           <div style="font-family:monospace;font-size:12px;color:${p.muted};margin-bottom:4px">${escapeHtml(pt.date)}</div>
           ${tipRow(L(lang, "排名", "Rank"), fmtRank(pt.rank))}
-          ${tipRow(L(lang, "20 日收益", "20-day return"), fmtRet20(pt.ret20))}
+          ${tipRow(L(lang, "近 1 个月收益（20 个交易日）", "1-month return (20 sessions)"), fmtRet20(pt.ret20))}
         </div>`;
       },
     },

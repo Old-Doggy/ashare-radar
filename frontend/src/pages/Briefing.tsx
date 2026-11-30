@@ -180,7 +180,7 @@ export default function Briefing() {
         <div className="text-[12px] font-semibold text-[#344054]">{L("今日三条", "Three observations")}</div>
         <ul className="mt-2 space-y-1.5 text-[12px] leading-relaxed text-[#475467]">
           <li>
-            ① {L("广度", "Breadth")} {ratio(last.breadth, 0)}，{L("较20日均值", "vs 20-session mean")} {breadthDelta == null ? "—" : (breadthDelta >= 0 ? "+" : "") + breadthDelta.toFixed(1)}pp，{L("近一年分位", "past-year percentile")} {breadthPctile == null ? "—" : `${breadthPctile}%`}（{L("250 日窗口，含当日", "250-session window, includes today")}）。
+            ① {L("广度", "Breadth")} {ratio(last.breadth, 0)}，{L("较近 1 个月（20 个交易日）均值", "vs 1-month (20-session) mean")} {breadthDelta == null ? "—" : (breadthDelta >= 0 ? "+" : "") + breadthDelta.toFixed(1)}pp，{L("近一年分位", "past-year percentile")} {breadthPctile == null ? "—" : `${breadthPctile}%`}（{L("近 1 年（250 个交易日）窗口，含当日", "1-year (250-session) window, includes today")}）。
           </li>
           <li>
             ② {L("最强参与", "Broadest")}: {top[0]?.sw_l1} {ratio(top[0]?.breadth ?? null, 0)}；{L("最弱参与", "Narrowest")}: {bottom[0]?.sw_l1}{" "}

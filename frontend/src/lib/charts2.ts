@@ -266,7 +266,7 @@ export function concentrationChart(
         return `<div style="min-width:176px">
           <div style="font-family:monospace;font-size:12px;color:${p.muted};margin-bottom:5px">${escapeHtml(w.date)} · ${w.n} ${L(lang, "交易日均值", "session avg")}</div>
           <div style="display:flex;justify-content:space-between;gap:16px"><span>${L(lang, "Top10 波动占比", "Top10 share")}</span><b>${w.top10 == null ? "—" : w.top10.toFixed(1) + "%"}</b></div>
-          <div style="display:flex;justify-content:space-between;gap:16px"><span>${L(lang, "20 日均值", "20d avg")}</span><b>${w.avg === null ? "—" : w.avg + "%"}</b></div>
+          <div style="display:flex;justify-content:space-between;gap:16px"><span>${L(lang, "20 个交易日（约 1 个月）均值", "20-session (~1 month) avg")}</span><b>${w.avg === null ? "—" : w.avg + "%"}</b></div>
           <div style="display:flex;justify-content:space-between;gap:16px"><span>${L(lang, "涨幅前 5% 份额", "Top 5% gain share")}</span><b>${w.gain == null ? "—" : w.gain + "%"}</b></div>
           <div style="display:flex;justify-content:space-between;gap:16px"><span>HHI</span><b>${w.hhi ?? "—"}</b></div>
           ${w.partial ? `<div style="margin-top:6px;color:${p.copper};font-size:11px">${L(lang, "该组含数据不完整日（partial），仅作参考", "Includes partial day(s); treat with care")}</div>` : ""}
@@ -292,7 +292,7 @@ export function concentrationChart(
     },
     series: [
       {
-        name: lang === "en" ? "Top10 5-session avg" : "Top10 每5交易日均值",
+        name: lang === "en" ? "Top10 5-session avg" : "Top10 每 5 个交易日（约 1 周）均值",
         type: "bar",
         data: weekly.map((w) => (w.partial && w.top10 != null ? { value: w.top10, itemStyle: { color: p.copper, opacity: 0.62 } } : w.top10)),
         barWidth: "55%",
@@ -303,7 +303,7 @@ export function concentrationChart(
           : undefined,
       },
       {
-        name: lang === "en" ? "Top10 20d avg" : "Top10 20 日均值",
+        name: lang === "en" ? "Top10 20-session (~1 month) avg" : "Top10 20 个交易日（约 1 个月）均值",
         type: "line",
         data: weekly.map((w) => w.avg),
         showSymbol: false,

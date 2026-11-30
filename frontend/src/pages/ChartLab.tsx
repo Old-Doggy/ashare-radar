@@ -582,7 +582,7 @@ export default function ChartLab() {
         <Card
           index="01"
           title={zh ? "收益 × 广度 · 连续渐变状态云" : "Return × breadth · gradient cloud"}
-          subtitle={zh ? "点的颜色随等权收益连续变化 · 大小 = 成交额 · 虚线 = 最近 30 日" : "Continuous colour by EW return · size = turnover · trail = 30D"}
+          subtitle={zh ? "点的颜色随等权收益连续变化 · 大小 = 成交额 · 虚线 = 最近 30 个交易日（约 1.5 个月）轨迹" : "Continuous colour by EW return · size = turnover · dashed trail = last 30 sessions (~1.5 months)"}
           right={<GradientKey p={p} left={zh ? "跌" : "down"} right={zh ? "涨" : "up"} />}
           padded={false}
           bodyClass="pt-0"

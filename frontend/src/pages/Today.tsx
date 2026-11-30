@@ -193,7 +193,7 @@ export default function Today() {
             {[
               { k: zh ? "上涨占比" : "Breadth", v: ratio(last.breadth, 0), s: `${num(last.n_adv)} / ${num(last.n_dec)}`, tone: "text" },
               { k: zh ? "等权收益" : "Equal-weight", v: pct(last.ew_ret), s: `${t("metric.index")} ${pct(last.hs300_ret)}`, tone: last.ew_ret >= 0 ? "up" : "down" },
-              { k: zh ? "成交额" : "Turnover", v: money(last.amount), s: `${zh ? "20D 均值" : "20D avg"} ${money(avg(last20.map((r) => r.amount)))}`, tone: "text" },
+              { k: zh ? "成交额" : "Turnover", v: money(last.amount), s: `${zh ? "近 1 个月均值（20 个交易日）" : "1-month avg (20 sessions)"} ${money(avg(last20.map((r) => r.amount)))}`, tone: "text" },
             ].map((s, i) => (
               <div key={s.k} className={`min-w-0 ${i ? "border-l border-[var(--border)] pl-4" : ""}`}>
                 <div className="micro truncate">{s.k}</div>
@@ -286,8 +286,8 @@ export default function Today() {
                   n: "03",
                   h: zh ? `涨停 ${num(last.limit_up_n)} 家，最高 ${last.max_streak ?? "—"} 板` : `${num(last.limit_up_n)} limit-ups, max streak ${last.max_streak ?? "—"}`,
                   p: zh
-                    ? `20 日均值 ${(limitRatio == null ? "—" : limitRatio.toFixed(1))}× · 连板 ${num(last.streak_n)} 家`
-                    : `${num(last.limit_up_n)} limit-ups (${(limitRatio == null ? "—" : limitRatio.toFixed(1))}× 20d avg), max streak ${last.max_streak ?? "—"}`,
+                    ? `近 1 个月（20 个交易日）均值 ${(limitRatio == null ? "—" : limitRatio.toFixed(1))}× · 连板 ${num(last.streak_n)} 家`
+                    : `${num(last.limit_up_n)} limit-ups (${(limitRatio == null ? "—" : limitRatio.toFixed(1))}× 1-month avg, 20 sessions), max streak ${last.max_streak ?? "—"}`,
                 },
               ].map((x, i) => (
                 <div key={x.n} className={`grid grid-cols-[26px_1fr] gap-2 py-2 ${i ? "border-t border-[var(--border)]" : ""}`}>

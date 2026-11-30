@@ -348,22 +348,26 @@ export default function Market() {
             title={zh ? "集中度：Top10 波动占比" : "Concentration"}
             subtitle={
               zh
-                ? "柱：每5交易日均值（按最新交易日右对齐）；线：20日均值（含区间前19个交易日）"
-                : "Bars: 5-session average, right-aligned to the latest session; line: 20-session average (uses 19 sessions before the range)"
+                ? "柱：每 5 个交易日（约 1 周）均值，按最新交易日右对齐；线：20 个交易日（约 1 个月）均值，含区间前 19 个交易日"
+                : "Bars: 5-session (~1 week) average, right-aligned to the latest session; line: 20-session (~1 month) average, using 19 sessions before the range"
             }
             right={
               <div className="flex items-center gap-3 text-[10.5px] text-[var(--faint)]">
-                <span className="flex items-center gap-1">
+                <span
+                  className="flex items-center gap-1"
+                  title={zh ? "每 5 个交易日（约 1 周）均值" : "5-session (~1 week) average"}
+                  aria-label={zh ? "每 5 个交易日（约 1 周）均值" : "5-session (~1 week) average"}
+                >
                   <i className="inline-block h-[7px] w-[3px] rounded-sm" style={{ background: p.text2, opacity: 0.5 }} />
-                  {zh ? "5日均值" : "5-session"}
+                  {zh ? "5 个交易日" : "5 sessions"}
                 </span>
                 <span
                   className="flex items-center gap-1"
-                  title={zh ? "20 个交易日" : "20 sessions"}
-                  aria-label={zh ? "20 个交易日" : "20 sessions"}
+                  title={zh ? "20 个交易日（约 1 个月）均值" : "20-session (~1 month) average"}
+                  aria-label={zh ? "20 个交易日（约 1 个月）均值" : "20-session (~1 month) average"}
                 >
                   <i className="inline-block h-[2px] w-4" style={{ background: p.accent }} />
-                  20D
+                  {zh ? "20 个交易日" : "20 sessions"}
                 </span>
                 {coverage.partial > 0 && (
                   <span className="flex items-center gap-1">
@@ -380,7 +384,7 @@ export default function Market() {
               <div className="provline">
                 <span>SOURCE <b>daily / daily_basic</b></span>
                 <span>{zh ? "前一日全市场流通市值权重" : "prior-day float-cap weights"}</span>
-                <span className="r">{zh ? "按最新交易日右对齐，最旧一组可能不足5日" : "Right-aligned 5-session blocks; the oldest block may be shorter"}</span>
+                <span className="r">{zh ? "按最新交易日右对齐，最旧一组可能不足 5 个交易日（约 1 周）" : "Right-aligned 5-session blocks; the oldest block may be shorter"}</span>
               </div>
             }
           >

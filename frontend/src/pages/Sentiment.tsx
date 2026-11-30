@@ -187,7 +187,7 @@ export default function Sentiment() {
           <>
             <span className="pill">{zh ? "近半年 · 120 个交易日" : "Last 6 months · 120 sessions"}</span>
             <span className="pill">{zh ? "涨停判定：收盘价 ≥ 涨停价 × 0.999" : "Limit-up: close ≥ limit × 0.999"}</span>
-            <span className="pill">{zh ? "MA250 上方 " + ratio(last.ma250_breadth, 0) : "Above MA250 " + ratio(last.ma250_breadth, 0)}</span>
+            <span className="pill">{zh ? "年线（MA250，250 个交易日）上方 " + ratio(last.ma250_breadth, 0) : "Above 1-year MA (MA250, 250 sessions) " + ratio(last.ma250_breadth, 0)}</span>
             {partialDay && <span className="pill chip-up">{zh ? "当日数据质量 partial" : "Data quality: partial"}</span>}
           </>
         }
@@ -286,8 +286,8 @@ export default function Sentiment() {
             subtitle={
               highLow
                 ? zh
-                  ? `252 日新高 / 新低 · 未截尾 · y 轴 ±${num(highLow.axisMax)}${highLow.clippedDays ? ` · ${highLow.clippedDays} 日超出轴上限，端部标注真实值` : ""}`
-                  : `252-day highs / lows · no truncation · y axis ±${num(highLow.axisMax)}${highLow.clippedDays ? ` · ${highLow.clippedDays} sessions above axis, real values marked at the edge` : ""}`
+                  ? `近 1 年新高 / 新低（252 个交易日）· 未截尾 · y 轴 ±${num(highLow.axisMax)}${highLow.clippedDays ? ` · ${highLow.clippedDays} 个交易日超出轴上限，端部标注真实值` : ""}`
+                  : `1-year highs / lows (252 sessions) · no truncation · y axis ±${num(highLow.axisMax)}${highLow.clippedDays ? ` · ${highLow.clippedDays} sessions above axis, real values marked at the edge` : ""}`
                 : ""
             }
             right={
@@ -298,7 +298,7 @@ export default function Sentiment() {
                 {zh ? "新低" : "low"}
               </div>
             }
-            prov={zh ? "新高/新低为 252 日收盘价极值；曲线使用真实值，y 轴按 p99 自适应并保证覆盖最新一天；超出轴上限的极值日以端部数字标注真实家数，tooltip 始终显示真实值" : "252-day closing extremes. The lines carry real values; the y axis adapts to p99 but always covers the latest session. Any extreme above the axis is labelled with its real count at the edge, and tooltips always show real values"}
+            prov={zh ? "新高/新低为收盘价相对过去 1 年（252 个交易日）的极值；曲线使用真实值，y 轴按 p99 自适应并保证覆盖最新一天；超出轴上限的极值日以端部数字标注真实家数，tooltip 始终显示真实值" : "Highs/lows are closing prices relative to the past 1 year (252 sessions). The lines carry real values; the y axis adapts to p99 but always covers the latest session. Any extreme above the axis is labelled with its real count at the edge, and tooltips always show real values"}
             padded={false}
             bodyClass="pt-0"
             footer={
@@ -312,7 +312,7 @@ export default function Sentiment() {
             }
           >
             <div className="h-[280px] px-1 pb-1 md:px-2">
-              {highLow ? <EChart option={highLow.option} ariaLabel={zh ? "新高与新低：252 日新高/新低家数，真实值未截尾" : "New highs and lows: 252-day counts with untruncated real values"} /> : <DataState />}
+              {highLow ? <EChart option={highLow.option} ariaLabel={zh ? "新高与新低：近 1 年（252 个交易日）新高/新低家数，真实值未截尾" : "New highs and lows: 1-year (252-session) counts with untruncated real values"} /> : <DataState />}
             </div>
           </Card>
         </div>
