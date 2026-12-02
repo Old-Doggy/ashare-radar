@@ -111,6 +111,7 @@ python -m pipeline.release    # fetch the latest session -> 18 quality gates -> 
 |---|---|
 | [Technical notes](docs/technical.en.md) | Architecture, screens, quality gates, concurrency, limits, roadmap |
 | [Metric definitions](docs/metric_contracts.md) | Definition and denominator of each metric |
+| [Chart guide](docs/chart_guide.md) | 32 charts explained one by one (PDF, Chinese) |
 | [Known limitations](docs/known_limitations.md) | 15 quantified data facts, fix status and reproduction commands |
 | [Performance](docs/performance.md) | Measurement date/env/method, first paint and API p50/p95 |
 | [Data sources](docs/data_sources.md) | Primary, fallback and degradation rules |

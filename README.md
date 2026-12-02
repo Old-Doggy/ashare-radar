@@ -110,6 +110,7 @@ python -m pipeline.release    # 拉取最新交易日 → 18 条质量门禁 →
 |---|---|
 | [技术说明](docs/technical.md) | 架构、页面、质量门禁、并发、限制、Roadmap |
 | [指标口径](docs/metric_contracts.md) | 每个指标的定义与分母 |
+| [图表说明](docs/chart_guide.md) | 32 张图逐图解读（PDF 图册，附口径与读法） |
 | [已知限制](docs/known_limitations.md) | 15 条数据事实、修复状态与复现命令 |
 | [性能实测](docs/performance.md) | 测量时间/环境/方法、首屏与 API p50/p95 |
 | [数据源](docs/data_sources.md) | 主源、备用源、降级规则、许可限制 |
